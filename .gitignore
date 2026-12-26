@@ -1,0 +1,13 @@
+# Built files
+target/
+node_modules/
+web/dist/
+
+# Your own settings and data: sign-ins, printer details, pictures
+.env
+.env.*
+docker/data/
+docker/compose.override.yml
+*.db
+*.db-*
+*.bak

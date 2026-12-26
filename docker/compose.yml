@@ -1,0 +1,45 @@
+# docker compose -f docker/compose.yml up -d                     dashboard only
+# docker compose -f docker/compose.yml --profile helper up -d    with slicing, failure detection and the Bambu account
+name: printbay
+services:
+  core:
+    image: printbay-core
+    container_name: printbay-core
+    restart: unless-stopped
+    ports: ["127.0.0.1:${PORT:-8090}:8090", "${BIND:-127.0.0.1}:${PORT:-8090}:8090"]
+    environment:
+      TZ: ${TZ:-America/Chicago}
+      PB_PUBLIC_URL: ${PUBLIC_URL:-}
+      PB_TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+      PB_WORKER_URL: ${WORKER_URL-http://worker:8091}
+      PB_WORKER_KEY: ${WORKER_KEY:?run docker/build.sh first}
+    volumes: ["${DATA:-./data}/core:/data"]
+    networks: [front, helper]
+    user: "${RUN_AS:-1000:1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    cpus: 2
+  worker:
+    image: printbay-worker
+    container_name: printbay-worker
+    profiles: [helper]
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-America/Chicago}
+      PW_KEY: ${WORKER_KEY:?run docker/build.sh first}
+    volumes: ["${DATA:-./data}/worker:/data"]
+    networks: [helper]
+    user: "${RUN_AS:-1000:1000}"
+    read_only: true
+    tmpfs: ["/tmp:size=256m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 3g
+    cpus: 4
+networks:
+  # A fixed range, so the address of a proxy on this same computer (.1) can be trusted by name.
+  front:
+    ipam: { config: [{ subnet: "${FRONT_NET:-172.27.90.0/24}", gateway: "${FRONT_GW:-172.27.90.1}" }] }
+  helper:
