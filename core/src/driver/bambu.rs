@@ -126,6 +126,8 @@ impl Bambu {
             merge(&mut r, pr);
             r.clone()
         };
+        // Until the first full report there is no telling what the printer is doing.
+        if !raw["gcode_state"].is_string() { return }
         let via = self.via();
         let local = self.local.lock().is_some();
         let pace = self.pace(&p.id, &raw);
@@ -147,13 +149,15 @@ impl Bambu {
         let host = self.host();
         let port = self.port("MQTT", 8883);
         let (print, cn) = tokio::time::timeout(Duration::from_secs(8), peek_cert(&host, port)).await.context("No answer")??;
-        if self.cfg.cert.is_empty() {
+        // The live settings, not our copy: that one was made before the first contact.
+        let known = p.cfg.read().cert.clone();
+        if known.is_empty() {
             let mut c = p.cfg.write();
             c.cert = print.clone();
             if c.serial.is_empty() { c.serial = cn.clone(); }
             app.save_printer(&c)?;
-        } else if self.cfg.cert != print {
-            bail!("A different device answered at this address. If you replaced the printer, save its settings again.");
+        } else if known != print {
+            bail!("A different device answered at this address. If you replaced the printer, remove it here and add it again.");
         }
         let serial = {
             let mut s = self.serial.lock();
@@ -471,7 +475,7 @@ impl Driver for Bambu {
         }
     }
 
-    async fn send_file(&self, _p: &Printer, path: &Path, name: &str, start: bool, o: &StartOpts) -> Result<()> {
+    async fn send_file(&self, p: &Printer, path: &Path, name: &str, start: bool, o: &StartOpts) -> Result<()> {
         let plate = o.plate.max(1);
         match self.via()? {
             Via::Cloud => {
@@ -482,7 +486,7 @@ impl Driver for Bambu {
             }
             Via::Local => {
                 let name: String = name.chars().map(|c| if c.is_control() || matches!(c, '/' | '\\' | '"') { '_' } else { c }).collect();
-                let cert = self.cfg.cert.clone();
+                let cert = p.cfg.read().cert.clone();
                 let cert = if cert.is_empty() { peek_cert(&self.host(), self.port("MQTT", 8883)).await?.0 } else { cert };
                 ftps_put(&self.host(), self.port("FTP", 990), &cert, &self.cfg.secret, path, &name).await.context("Sending the file failed")?;
                 if !start { return Ok(()); }

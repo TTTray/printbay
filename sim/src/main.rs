@@ -21,14 +21,14 @@ struct M {
     st: St, file: String, prog: f64, dur: f64, len: f64,
     nozzle: (f64, f64), bed: (f64, f64), chamber: f64,
     pins: BTreeMap<String, f64>, light: bool, pos: [f64; 3], homed: bool, rel: bool,
-    speed: f64, flow: f64, zo: f64, excluded: Vec<String>, level: u8, fail: bool, shutdown: bool,
+    speed: f64, flow: f64, zo: f64, excluded: Vec<String>, level: u8, fail: bool, deaf: bool, refuse: bool, shutdown: bool,
     files: HashMap<String, Vec<u8>>, history: Vec<Value>, started: f64, log: Vec<String>, hot_wait: bool,
 }
 impl M {
     fn new() -> Self {
         Self { st: St::Standby, file: String::new(), prog: 0.0, dur: 0.0, len: std::env::var("SIM_PRINT_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(60.0),
             nozzle: (24.0, 0.0), bed: (23.0, 0.0), chamber: 25.0, pins: [("fan0", 0.0), ("fan1", 0.0), ("fan2", 0.0), ("LED", 1.0)].map(|(k, v)| (k.to_owned(), v)).into(),
-            light: true, pos: [0.0; 3], homed: false, rel: false, speed: 1.0, flow: 1.0, zo: 0.0, excluded: vec![], level: 2, fail: false, shutdown: false,
+            light: true, pos: [0.0; 3], homed: false, rel: false, speed: 1.0, flow: 1.0, zo: 0.0, excluded: vec![], level: 2, fail: false, deaf: false, refuse: false, shutdown: false,
             files: HashMap::new(), history: vec![], started: 0.0, log: vec![], hot_wait: false }
     }
     fn begin(&mut self, f: &str) {
@@ -136,16 +136,18 @@ async fn mk_ws(State(s): State<Sh>, up: WebSocketUpgrade) -> Response {
         let mut subbed = false;
         let mut t = tokio::time::interval(Duration::from_millis(250));
         loop {
+            let deaf = s.m.lock().deaf; // everything waits in the pipe, both ways
             tokio::select! {
-                Ok(v) = rx.recv() => if out.send(Message::text(v.to_string())).await.is_err() { return },
-                _ = t.tick(), if subbed => {
+                Ok(v) = rx.recv(), if !deaf => if out.send(Message::text(v.to_string())).await.is_err() { return },
+                _ = t.tick() => {
+                    if deaf || !subbed { continue }
                     let o = objects(&s.m.lock());
                     let mut d = serde_json::Map::new();
                     for (k, v) in o.as_object().unwrap() { if last[k] != *v { d.insert(k.clone(), v.clone()); } }
                     last = o;
                     if !d.is_empty() && out.send(Message::text(json!({"jsonrpc":"2.0","method":"notify_status_update","params":[d,0.0]}).to_string())).await.is_err() { return }
                 }
-                m = inp.next() => {
+                m = inp.next(), if !deaf => {
                     let Some(Ok(m)) = m else { return };
                     let Message::Text(m) = m else { continue };
                     let v: Value = serde_json::from_str(m.as_str()).unwrap();
@@ -190,9 +192,10 @@ async fn mk_upload(State(s): State<Sh>, mut m: Multipart) -> Json<Value> {
     while let Some(f) = m.next_field().await.unwrap() {
         match f.name() { Some("print") => print = f.text().await.unwrap() == "true", Some("file") => { name = f.file_name().unwrap_or("").into(); data = f.bytes().await.unwrap().to_vec() } _ => {} }
     }
-    { let mut g = s.m.lock(); g.files.insert(name.clone(), data); if print { g.begin(&name) } }
+    { let mut g = s.m.lock(); g.files.insert(name.clone(), data); print &= !g.refuse; if print { g.begin(&name) } }
     if print { note(&s, "notify_history_changed") }
-    Json(json!({"result":{"item":{"path":name},"print_started":print}}))
+    // Uploads are the one answer Moonraker does not wrap in "result".
+    Json(json!({"item":{"path":name},"print_started":print,"print_queued":false}))
 }
 async fn cam(State(s): State<Sh>, Query(q): Query<HashMap<String, String>>) -> Response {
     let t0 = Instant::now();
@@ -216,6 +219,9 @@ async fn ctl(State(s): State<Sh>, Json(v): Json<Value>) -> Json<Value> {
     let mut g = s.m.lock();
     if let Some(f) = v["fail"].as_bool() { g.fail = f }
     if let Some(l) = v["len"].as_f64() { g.len = l }
+    // A connection that looks open but carries nothing, and a printer that will not start.
+    if let Some(d) = v["deaf"].as_bool() { g.deaf = d }
+    if let Some(r) = v["refuse"].as_bool() { g.refuse = r }
     Json(json!({"st":format!("{:?}", g.st),"file":g.file,"prog":g.prog,"nozzle":g.nozzle,"bed":g.bed,"pins":g.pins,"light":g.light,"pos":g.pos,"level":g.level,"log":g.log,"files":g.files.iter().map(|(k,v)| json!([k,v.len()])).collect::<Vec<_>>(),"cams":s.cams.load(std::sync::atomic::Ordering::SeqCst),"requests":s.requests.lock().len()}))
 }
 
@@ -358,7 +364,7 @@ async fn main() -> Result<()> {
     let (k, b, o) = (sim(), sim(), sim());
     let plug = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let word = |b: bool| if b { "on" } else { "off" };
-    let mk = Router::new().route("/websocket", any(mk_ws)).route("/server/files/upload", post(mk_upload)).route("/webcam/", get(cam)).route("/ctl", post(ctl)).route("/server/files/config/{*p}", get(cfg_file))
+    let mk = Router::new().route("/websocket", any(mk_ws)).route("/server/files/upload", post(mk_upload)).route("/webcam/", get(cam)).route("/ctl", post(ctl)).route("/printer/emergency_stop", post(|State(s): State<Sh>| async move { Json(json!({"result": rpc(&s, "printer.emergency_stop", &Value::Null).ok()})) })).route("/server/files/config/{*p}", get(cfg_file))
         .route("/machine/device_power/device", { let (a, c) = (plug.clone(), plug.clone());
             get(move |Query(q): Query<HashMap<String, String>>| async move { Json(json!({"result":{q["device"].clone():word(a.load(SeqCst))}})) })
             .post(move |Query(q): Query<HashMap<String, String>>| async move { c.store(q["action"] == "on", SeqCst); Json(json!({"result":{q["device"].clone():q["action"]}})) }) })

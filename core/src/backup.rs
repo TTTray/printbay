@@ -39,8 +39,7 @@ pub async fn make(app: &Arc<App>, p: &Arc<Printer>) -> Result<bool> {
     let k = format!("backup:{}", p.id);
     let last: Option<(String, i64)> = app.db.get(&k);
     let have = !list(app, &p.id).is_empty();
-    app.db.set(&k, &(&sum, now()))?;
-    if have && last.is_some_and(|l| l.0 == sum) { return Ok(false) }
+    if have && last.is_some_and(|l| l.0 == sum) { app.db.set(&k, &(&sum, now()))?; return Ok(false) }
     let d = dir(app, &p.id);
     std::fs::create_dir_all(&d)?;
     let tmp = d.join("new");
@@ -48,6 +47,8 @@ pub async fn make(app: &Arc<App>, p: &Arc<Printer>) -> Result<bool> {
     for (n, b) in all { z.start_file(n, zip::write::SimpleFileOptions::default())?; z.write_all(&b)?; }
     z.finish()?;
     std::fs::rename(tmp, path(app, &p.id, now()))?;
+    // Only now is there a copy to compare with.
+    app.db.set(&k, &(&sum, now()))?;
     for old in list(app, &p.id).iter().skip(KEEP) { let _ = std::fs::remove_file(path(app, &p.id, old["at"].as_i64().unwrap_or(0))); }
     app.changed("backups");
     Ok(true)

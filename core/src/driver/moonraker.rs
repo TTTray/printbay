@@ -67,10 +67,14 @@ impl Moonraker {
         r.await.map_err(|_| anyhow!("Connection to the printer was lost."))?
     }
     /// Klipper answers only when the move is finished, so report quick errors and let the rest run.
+    /// Silence can also mean a dead connection, so then Moonraker itself has to answer.
     async fn quick(&self, method: &str, params: Value) -> Result<()> {
         match tokio::time::timeout(Duration::from_millis(1500), self.call(method, params)).await {
             Ok(r) => r.map(|_| ()),
-            Err(_) => Ok(()),
+            Err(_) => match tokio::time::timeout(Duration::from_secs(4), self.call("server.info", json!({}))).await {
+                Ok(Ok(_)) => Ok(()),
+                _ => bail!("The printer is not answering, so this may not have arrived. Check the printer."),
+            },
         }
     }
     async fn gcode(&self, p: &Printer, script: &str) -> Result<()> {
@@ -561,9 +565,10 @@ impl Driver for Moonraker {
             Cmd::Cancel => self.quick("printer.print.cancel", json!({})).await,
             Cmd::Estop => {
                 p.log("in", "M112");
-                if self.quick("printer.emergency_stop", json!({})).await.is_err() {
-                    self.req(reqwest::Method::POST, "/printer/emergency_stop").timeout(Duration::from_secs(5)).send().await?.error_for_status()?;
-                }
+                // Only a real answer counts. Without one, try a new connection.
+                if matches!(tokio::time::timeout(Duration::from_millis(1500), self.call("printer.emergency_stop", json!({}))).await, Ok(Ok(_))) { return Ok(()) }
+                let r = self.req(reqwest::Method::POST, "/printer/emergency_stop").timeout(Duration::from_secs(5)).send().await;
+                if !r.is_ok_and(|r| r.status().is_success()) { bail!("The emergency stop did not get an answer. Turn the printer off at its switch.") }
                 Ok(())
             }
             Cmd::FirmwareRestart => { still()?; self.quick("printer.firmware_restart", json!({})).await }
@@ -654,7 +659,9 @@ impl Driver for Moonraker {
         let ok = r.status().is_success();
         let v: Value = r.json().await.unwrap_or_default();
         if !ok { bail!("Printer refused the file: {}", clean(v["error"]["message"].as_str().unwrap_or("unknown reason"))) }
-        if start && v["print_started"] == false && v["result"]["print_started"] == false { bail!("Uploaded, but the printer did not start it.") }
+        // Moonraker puts its answer at the top, other servers inside "result".
+        let v = if v["result"].is_object() { &v["result"] } else { &v };
+        if start && v["print_started"] == false && v["print_queued"] != true { bail!("Uploaded, but the printer did not start it.") }
         Ok(())
     }
     async fn files(&self, root: &str) -> Result<Vec<RemoteFile>> {

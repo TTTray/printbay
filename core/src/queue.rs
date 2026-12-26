@@ -4,7 +4,7 @@ use crate::{app::{App, Printer}, library, model::*};
 use anyhow::{Result, anyhow, bail};
 use rusqlite::params;
 use serde::Serialize;
-use std::{sync::Arc, time::Duration};
+use std::{sync::{Arc, atomic::Ordering::Relaxed}, time::Duration};
 
 /// Queue for whichever printer is free and fits.
 pub const ANY: &str = "*";
@@ -45,15 +45,26 @@ pub fn check(p: &Printer, f: &library::FileRow) -> Result<()> {
     Ok(())
 }
 
-/// Send and start one file. Claims the bed first so nothing else can start on it.
+/// Holds a printer while a file is sent to it.
+struct Claim(Arc<Printer>);
+impl Claim {
+    fn take(p: &Arc<Printer>) -> Result<Self> {
+        if p.sending.swap(true, Relaxed) { bail!("Another print is already being sent to {}.", p.name()) }
+        Ok(Self(p.clone()))
+    }
+}
+impl Drop for Claim { fn drop(&mut self) { self.0.sending.store(false, Relaxed) } }
+
+/// Send and start one file. Claims the printer and its bed first so nothing else can start on it.
 pub async fn launch(app: &Arc<App>, p: &Arc<Printer>, f: &library::FileRow, o: &StartOpts) -> Result<()> {
     check(p, f)?;
+    let _claim = Claim::take(p)?;
     {
         let s = p.state.lock();
         if !s.caps.start { bail!("{} is view only right now.", p.name()) }
         if !s.status.ready() { bail!("{} is not ready to print.", p.name()) }
     }
-    p.off_soon.store(false, std::sync::atomic::Ordering::Relaxed);
+    p.off_soon.store(false, Relaxed);
     app.set_bed_clear(p, false);
     p.update(|s| s.cooling_off = false);
     crate::shop::plan(app, p, f, o);
@@ -73,6 +84,7 @@ pub async fn run(app: Arc<App>) {
         if items.is_empty() { continue }
         let mut taken: Vec<i64> = vec![];
         for p in app.list() {
+            if p.sending.load(Relaxed) { continue }
             {
                 let s = p.state.lock();
                 if !(s.bed_clear && s.status.ready() && s.caps.start) { continue }

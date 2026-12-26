@@ -50,6 +50,8 @@ pub struct Printer {
     pub off_soon: AtomicBool,
     pub was_on: AtomicBool,
     pub grabbing: AtomicBool,
+    /// A file is on its way, so nothing else may be sent.
+    pub sending: AtomicBool,
     /// When it dropped off, in the last hour.
     pub drops: Mutex<VecDeque<i64>>,
     /// 0 while not printing.
@@ -78,6 +80,7 @@ impl Printer {
             off_soon: AtomicBool::new(false),
             was_on: AtomicBool::new(false),
             grabbing: AtomicBool::new(false),
+            sending: AtomicBool::new(false),
             drops: Default::default(),
             printing_since: Default::default(),
             checked_ok: Default::default(),
@@ -90,13 +93,19 @@ impl Printer {
     /// Change state, then tell the page and the tracker what moved.
     pub fn update(&self, f: impl FnOnce(&mut PrinterState)) {
         let Some(app) = self.app() else { return };
-        let (mut ev, mut back) = (vec![], false);
+        let (mut ev, mut back, mut taken) = (vec![], false, false);
         {
             let mut s = self.state.lock();
             let (st, layer, probs) = (s.status, s.job.layer, s.problems.clone());
             f(&mut s);
             if s.status != Status::Offline {
-                back = s.offline_since.is_some() || !self.was_on.swap(true, Ordering::Relaxed);
+                let first = !self.was_on.swap(true, Ordering::Relaxed);
+                back = s.offline_since.is_some() || first;
+                // Back with another finished print than the one that was cleared away: there is something on the bed.
+                if st == Status::Offline && s.bed_clear && !s.job.file.is_empty() && app.db.get::<String>(&format!("bed_job:{}", self.id)).unwrap_or_default() != bed_job(&s.job) {
+                    s.bed_clear = false;
+                    taken = true;
+                }
                 (s.offline_since, s.last_shot, s.cut_print) = (None, None, false);
             }
             if s.status != st {
@@ -104,6 +113,7 @@ impl Printer {
                 if s.status == Status::Offline { let mut d = self.drops.lock(); if d.len() > 200 { d.pop_front(); } d.push_back(now()); }
                 if s.status.active() && !st.active() {
                     s.bed_clear = false;
+                    taken = true;
                 }
                 ev.push(Event::Status { printer: self.id.clone(), from: st, to: s.status });
             }
@@ -118,6 +128,8 @@ impl Printer {
                 }
             }
         }
+        // Saved too, or a restart would bring the old mark back.
+        if taken { let _ = app.db.set(&format!("bed_clear:{}", self.id), &false); }
         if back { let _ = app.db.set(&format!("off:{}", self.id), &None::<i64>); }
         for e in ev {
             let _ = app.events.send(e);
@@ -182,6 +194,9 @@ impl Printer {
         }
     }
 }
+
+/// Tells one finished print from another.
+fn bed_job(j: &Job) -> String { format!("{}|{:.0}", j.file, j.elapsed) }
 
 pub struct App {
     pub env: Env,
@@ -360,6 +375,7 @@ impl App {
     }
     pub fn set_bed_clear(&self, p: &Printer, v: bool) {
         let _ = self.db.set(&format!("bed_clear:{}", p.id), &v);
+        if v { let _ = self.db.set(&format!("bed_job:{}", p.id), &bed_job(&p.state.lock().job)); }
         p.update(|s| s.bed_clear = v);
         if v {
             self.queue_wake.notify_one();

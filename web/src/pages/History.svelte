@@ -11,7 +11,7 @@
   const why = $derived(Number(new URLSearchParams(app.search).get('why')) || 0)
   const show = (r: Row) => { open = r; note = r.note }
   $effect(() => { if (why && !open) { const r = rows.find(r => r.id === why); if (r) { show(r); go('/history', true) } } })
-  const tell = (reason: string) => { const o = open!; o.reason = reason; run(() => api('PATCH', 'history/' + o.id, { reason, note }), 'Saved') }
+  const tell = async (reason: string) => { const o = open!, n = note; o.reason = reason; if (await run(() => api('PATCH', 'history/' + o.id, { reason, note: n }), 'Saved')) o.note = n }
   $effect(() => { app.rev.history; const q = who; get(`insights?printer=${q}`).then(r => { if (q === who) ins = r }).catch(() => {}) })
   $effect(() => { app.rev.history; const q = who; run(async () => { const r = await get(`history?printer=${q}`); if (q === who) { rows = r.rows; total = r.total; weeks = r.weeks; cur = r.currency; cost = r.cost; end = r.rows.length < 100 } }) })
   const older = () => run(async () => { const r = await get(`history?printer=${who}&before=${rows.at(-1)!.started}`); rows = [...rows, ...r.rows]; end = r.rows.length < 100 })
@@ -53,7 +53,7 @@
     {#if r.layer != null && r.status !== 'complete'}<div><dt class="cap">Stopped at layer</dt><dd class="num">{r.layer}{r.layers ? ` / ${r.layers}` : ''}</dd></div>{/if}{#if r.progress != null && r.status !== 'complete'}<div><dt class="cap">Progress</dt><dd class="num">{pct(r.progress)}</dd></div>{/if}</dl>
   {#if r.temps && r.status !== 'complete'}<p class="small soft num">{r.temps}</p>{/if}
   {#if r.status !== 'complete' && r.status !== 'printing'}{#if app.view}{#if r.reason}<p>{r.reason}</p>{/if}{:else}<div class="stack"><h3>What went wrong?</h3><div class="why">{#each reasons as x}<button class:on={r.reason === x} aria-pressed={r.reason === x} onclick={() => tell(r.reason === x ? '' : x)}>{x}</button>{/each}</div></div>{/if}{/if}
-  {#if !app.view && r.status !== 'printing'}<form class="stack" onsubmit={e => { e.preventDefault(); tell(r.reason) }}><label><span>Note</span><textarea rows="2" maxlength="500" bind:value={note}></textarea></label>{#if note !== r.note}<button class="main" onclick={() => { r.note = note }}>Save note</button>{/if}</form>{:else if r.note}<p>{r.note}</p>{/if}</Sheet>{/if}
+  {#if !app.view && r.status !== 'printing'}<form class="stack" onsubmit={e => { e.preventDefault(); tell(r.reason) }}><label><span>Note</span><textarea rows="2" maxlength="500" bind:value={note}></textarea></label>{#if note !== r.note}<button class="main">Save note</button>{/if}</form>{:else if r.note}<p>{r.note}</p>{/if}</Sheet>{/if}
 <style>
   .job { width: 100%; border-width: 0; } .job:not(:first-child) { border-top: 1px solid var(--rule); padding-top: 12px; } .job { padding: 0 0 12px; text-align: left; font-weight: 400; } .job .grow { display: grid; } .msg { overflow-wrap: anywhere; } figure { margin: 0; } img { width: 100%; display: block; border: 1px solid #fff; } figcaption { margin-top: 6px; }
   .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; } .facts dd { font-size: 15px !important; font-weight: 400; letter-spacing: 0; } .why { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .why button { padding: 8px; }

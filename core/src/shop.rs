@@ -76,6 +76,34 @@ fn places(kind: PKind, f: &FileRow, o: &StartOpts) -> Vec<(String, String, f64)>
     }
     match n.as_slice() { [] => vec![(String::new(), String::new(), grams(f, o.plate))], [x] => vec![(String::new(), x.kind.clone(), if x.g > 0.0 { x.g } else { grams(f, o.plate) })], l => l.iter().map(|x| (String::new(), x.kind.clone(), x.g)).collect() }
 }
+/// Loaded filament: AMS place counted from 0, its name, material and colour. The external spool has no place.
+struct Tray { n: Option<i32>, name: String, material: String, color: String }
+fn trays(p: &Printer) -> Vec<Tray> {
+    p.state.lock().ams.iter().flat_map(|a| {
+        let unit = a.id.parse::<i32>().ok();
+        a.trays.iter().map(move |t| {
+            let i = t.id.parse::<i32>().unwrap_or(0);
+            Tray { n: unit.map(|u| u * 4 + i), name: if unit.is_some() { format!("{} slot {}", a.name, i + 1) } else { "the external spool".into() }, material: t.material.clone(), color: t.color.clone() }
+        })
+    }).collect()
+}
+/// What the printer itself says is loaded, against what the file wants.
+fn wrong_tray(have: &[Tray], need: &[Filament], o: &StartOpts) -> Vec<String> {
+    if have.is_empty() { return vec![] }
+    need.iter().filter_map(|x| {
+        let n = if o.use_ams { Some(o.ams_map.get(x.id.max(1) as usize - 1).copied().filter(|n| *n >= 0)) } else { None };
+        match n {
+            Some(None) => Some(format!("No slot is picked for {}.", x.kind)),
+            Some(Some(n)) => match have.iter().find(|t| t.n == Some(n)) {
+                None => Some(format!("The slot picked for {} is not there.", x.kind)),
+                Some(t) if t.material.is_empty() => Some(format!("The file is for {}, but {} is empty.", x.kind, t.name)),
+                Some(t) if stuff(&t.material) != stuff(&x.kind) => Some(format!("The file is for {}, but {} holds {}.", x.kind, t.name, t.material)),
+                _ => None,
+            },
+            None => have.iter().find(|t| t.n.is_none()).filter(|t| stuff(&t.material) != stuff(&x.kind)).map(|t| format!("The file is for {}, but {} holds {}.", x.kind, t.name, t.material)),
+        }
+    }).collect()
+}
 pub fn precheck(app: &App, p: &Printer, f: &FileRow, o: &StartOpts) -> Vec<Check> {
     let mut out = vec![];
     let mut say = |bad: bool, text: String| out.push(Check { bad, text });
@@ -84,6 +112,7 @@ pub fn precheck(app: &App, p: &Printer, f: &FileRow, o: &StartOpts) -> Vec<Check
     if let Some(w) = mismatch(&model, nozzle, &f.meta) { say(true, w) }
     if let Some(m) = max.filter(|m| *m > 0.0 && f.meta.temp > *m) { say(true, format!("It needs a {:.0}° nozzle, and this printer stops at {m:.0}°.", f.meta.temp)) }
     if empty { say(true, "The filament sensor says no filament is loaded.".into()) }
+    if kind == PKind::Bambu { for w in wrong_tray(&trays(p), &needs(f, o.plate), o) { say(true, w) } }
     let all = spools(app).unwrap_or_default();
     let mut used: BTreeMap<i64, f64> = BTreeMap::new();
     for (slot, mat, g) in places(kind, f, o) {
@@ -103,16 +132,19 @@ pub fn fit(app: &App, p: &Printer, f: &FileRow, o: &StartOpts) -> Option<StartOp
     let (model, kind) = { let c = p.cfg.read(); (c.model.clone(), c.kind) };
     let mut o = o.clone();
     if kind == PKind::Bambu {
-        let trays: Vec<(i32, String, String)> = p.state.lock().ams.iter().flat_map(|a| { let u: i32 = a.id.parse().unwrap_or(0); a.trays.iter().filter(|t| !t.material.is_empty()).map(move |t| (u * 4 + t.id.parse::<i32>().unwrap_or(0), t.material.clone(), t.color.clone())) }).collect();
-        if !trays.is_empty() {
+        let have = trays(p);
+        if have.iter().any(|t| t.n.is_some()) {
             let n = needs(f, o.plate);
-            let len = n.iter().map(|x| x.id).max().unwrap_or(0) as usize;
-            o.ams_map = vec![-1; len];
-            for x in &n {
-                let best = trays.iter().filter(|t| stuff(&t.1) == stuff(&x.kind)).min_by_key(|t| away(&t.2, &x.color))?;
-                if x.id > 0 { o.ams_map[x.id as usize - 1] = best.0 }
-            }
-            o.use_ams = true;
+            let mut map = vec![-1; n.iter().map(|x| x.id).max().unwrap_or(0) as usize];
+            let ams = n.iter().all(|x| {
+                let best = have.iter().filter(|t| t.n.is_some() && !t.material.is_empty() && stuff(&t.material) == stuff(&x.kind)).min_by_key(|t| away(&t.color, &x.color)).and_then(|t| t.n);
+                if let (Some(b), true) = (best, x.id > 0) { map[x.id as usize - 1] = b }
+                best.is_some()
+            });
+            // One filament can also come from the external spool.
+            let ext = n.len() == 1 && have.iter().any(|t| t.n.is_none() && stuff(&t.material) == stuff(&n[0].kind));
+            if !ams && !ext { return None }
+            (o.use_ams, o.ams_map) = if ams { (true, map) } else { (false, vec![]) };
         }
     }
     if mismatch(&model, p.state.lock().nozzle, &f.meta).is_some() { return None }
@@ -264,6 +296,17 @@ mod tests {
         assert!(mismatch("Creality K1", Some(0.4), &m("Creality K1", 0.6)).unwrap().contains("0.6 mm nozzle"));
         assert_eq!(mismatch("P2S", None, &m("N7", 0.4)), None);
         assert_eq!(mismatch("", Some(0.4), &m("Creality K1", 0.4)), None); // unknown model: nothing to compare
+    }
+    #[test]
+    fn slots() {
+        let t = |n: Option<i32>, m: &str| Tray { n, name: n.map(|n| format!("slot {n}")).unwrap_or("the external spool".into()), material: m.into(), color: String::new() };
+        let have = [t(Some(0), "PLA Basic"), t(Some(1), "ASA"), t(Some(2), ""), t(None, "PETG")];
+        let ask = |kind: &str, use_ams: bool, map: Vec<i32>| wrong_tray(&have, &[Filament { id: 1, kind: kind.into(), ..Default::default() }], &StartOpts { use_ams, ams_map: map, ..Default::default() });
+        assert!(ask("ASA", true, vec![1]).is_empty() && ask("PETG", false, vec![]).is_empty());
+        assert!(ask("ASA", true, vec![0])[0].contains("holds PLA Basic"));
+        assert!(ask("ASA", true, vec![2])[0].contains("empty") && ask("ASA", true, vec![-1])[0].contains("No slot") && ask("ASA", true, vec![9])[0].contains("not there"));
+        assert!(ask("ASA", false, vec![])[0].contains("external spool holds PETG"));
+        assert!(wrong_tray(&[], &[Filament::default()], &StartOpts::default()).is_empty());
     }
     #[test]
     fn materials() {

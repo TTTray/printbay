@@ -86,12 +86,16 @@ try {
   r = await cmd(k1, { do: 'macro', name: 'PID_HOTEND', params: { TEMP: '240' } }); ok(r.s === 200 && (await ctl(17125)).log.at(-1) === 'PID_HOTEND TEMP=240', 'macro runs with its value')
   await cmd(k1, { do: 'estop' }); ok(await until(() => live[k1].status === 'error'), 'emergency stop', live[k1].status)
   await cmd(k1, { do: 'firmware_restart' }); ok(await until(() => live[k1].status === 'idle'), 'firmware restart recovers', live[k1])
+  await ctl(17125, { deaf: true }); await nap(500); r = await cmd(k1, { do: 'heaters_off' }); ok(r.s === 400 && /not answering/.test(r.j.error), 'a dead connection is not taken for a yes', r.j)
+  r = await cmd(k1, { do: 'estop' }); ok(r.s === 200 && (await ctl(17125, { deaf: false })).log !== undefined && await until(() => live[k1].status === 'error'), 'emergency stop finds another way', [r.j, live[k1].status])
+  await cmd(k1, { do: 'firmware_restart' }); ok(await until(() => live[k1].status === 'idle'), 'and recovers again', live[k1])
 
   // ---- files, print, history, timelapse ----
   r = await up('evil.exe', 'x'); ok(r.s === 400, 'other file types refused')
   r = await api('POST', `/api/printers/${p2}/print`, { file_id: fid }); ok(r.s === 400, 'plain G-code refused on the Bambu', r.j)
   r = await api('POST', '/api/alerts/test', {}); ok(r.s === 200, 'Telegram test message', r.j)
-  r = await api('POST', `/api/printers/${k1}/print`, { file_id: fid }); ok(r.s === 200, 'print starts', r.j)
+  await ctl(17125, { refuse: true }); r = await api('POST', `/api/printers/${k1}/print`, { file_id: fid }); ok(r.s === 400 && /did not start/.test(r.j.error), 'a print that did not start is said', r.j); await ctl(17125, { refuse: false })
+  r = await Promise.all([1, 2].map(() => api('POST', `/api/printers/${k1}/print`, { file_id: fid }))); ok(r.filter(x => x.s === 200).length === 1, 'two at once: only one print starts', r.map(x => x.j))
   ok(await until(() => live[k1].status === 'printing' && live[k1].job.file === 'bracket.gcode'), 'shows as printing')
   r = await cmd(k1, { do: 'jog', axis: 'x', mm: 10 }); ok(r.s === 400, 'jog refused while printing')
   await cmd(k1, { do: 'pause' }); ok(await until(() => live[k1].status === 'paused'), 'pause')
@@ -108,7 +112,8 @@ try {
   ok(live[k1].bed_clear === false, 'bed counts as in use after a print')
   r = await until(async () => { const x = await api('GET', '/api/history'); return x.j.rows.some(h => h.status === 'complete') && x }); ok(r?.j.total.ok >= 1 && r.j.rows.find(h => h.printer === k1).g > 20, 'history has the print', r?.j)
   r = await until(async () => { const x = await api('GET', '/api/timelapses'); return x.j.length && x }); ok(r?.j?.[0]?.frames >= 5, 'timelapse saved', r?.j)
-  if (r?.j?.[0]) { const v = await fetch(U + '/api/timelapses/' + r.j[0].id, { headers: { cookie, range: 'bytes=4-7' } }); ok(v.status === 206 && await v.text() === 'ftyp', 'timelapse plays with seeking') }
+  if (r?.j?.[0]) { const v = await fetch(U + '/api/timelapses/' + r.j[0].id, { headers: { cookie, range: 'bytes=4-7' } }); ok(v.status === 206 && await v.text() === 'ftyp', 'timelapse plays with seeking')
+    const tag = v.headers.get('etag'), again = await fetch(U + '/api/timelapses/' + r.j[0].id, { headers: { cookie, 'if-none-match': tag } }); ok(tag && again.status === 304 && /no-cache/.test(v.headers.get('cache-control')), 'browsers ask before using their own copy', [tag, again.status]) }
   r = await until(async () => { const s = await (await fetch('http://127.0.0.1:18443/seen')).json(); return s.find(m => /finished bracket/.test(m.caption || '')) && s }); ok(r?.find(m => m.photo > 1000 && /finished/.test(m.caption)), 'Telegram alert with a picture', r)
   ok(await until(async () => (await ctl(17125)).cams === 0, 20000), 'camera connection closes when nobody watches')
 
@@ -165,9 +170,15 @@ z.close()`, dir + '/clip.gcode.3mf'])
   r = await api('GET', '/api/alerts'); ok(r.j.channels[0].token === '' && r.j.channels[0].has_token, 'bot token hidden')
   ok(!log.includes('12345678') && !log.includes('123:abc') && !log.includes('battery'), 'no secrets in the log')
 
+  // ---- the bed mark ----
+  r = await api('GET', `/api/printers/${op}/config`); const t1 = await api('POST', '/api/printers/test', r.j); ok(t1.s === 200, 'connection test uses the saved key', t1.j)
+  await until(() => live[k1].status === 'complete'); await api('POST', `/api/printers/${k1}/bed`, { clear: true }); await until(() => live[k1].bed_clear); await nap(500); r = await api('GET', `/api/printers/${k1}/config`)
+  await api('PUT', `/api/printers/${k1}/config`, r.j); await nap(300); ok(await until(() => live[k1].status === 'complete' && live[k1].bed_clear), 'a cleared bed stays cleared after a settings change', live[k1].bed_clear)
+  await cmd(k1, { do: 'start', file: 'bracket.gcode' }); ok(await until(() => live[k1].status === 'printing'), 'print started from the printer'); await until(() => live[k1].status === 'complete')
   // ---- restart ----
   w.close(); core.kill('SIGTERM'); ok(await until(() => core.exitCode !== null || core.signalCode), 'stops cleanly'); core = run(bin + 'printbay', env)
   ok(await until(async () => (await api('GET', '/api/session')).j.user), 'still signed in after a restart'); for (const k in live) delete live[k]; const w2 = open(); ok(await until(() => [k1, p2, op].every(i => live[i] && live[i].status !== 'offline')), 'printers reconnect after a restart')
+  ok(live[k1].status === 'complete' && live[k1].bed_clear === false, 'a restart does not bring an old bed mark back', [live[k1].status, live[k1].bed_clear])
   // ---- lockout, last because it locks this address ----
   const c2 = cookie; cookie = ''; for (let i = 0; i < 6; i++) await api('POST', '/api/login', { name: 'tester', password: 'wrong', totp: '000000' })
   r = await api('POST', '/api/login', { name: 'tester', password: 'correct horse battery', totp: totp(sec, 1) }); ok(/Too many/.test(r.j.error), 'locked out after repeated failures', r.j)

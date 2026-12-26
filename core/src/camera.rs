@@ -379,7 +379,7 @@ fn next_jpeg(b: &mut BytesMut) -> Option<Bytes> {
         let l = std::str::from_utf8(l).ok()?;
         let (k, v) = l.split_once(':')?;
         k.trim().eq_ignore_ascii_case("content-length").then(|| v.trim().parse::<usize>().ok())?
-    });
+    }).filter(|n| *n <= 8 << 20);
     let at = head + 4;
     let end = match len {
         Some(n) => at + n,
@@ -412,5 +412,8 @@ mod tests {
         assert_eq!(&next_jpeg(&mut b).unwrap()[..], &j);
         assert_eq!(&next_jpeg(&mut b).unwrap()[..], &j);
         assert!(next_jpeg(&mut b).is_none());
+        b.extend_from_slice(b"\r\n--x\r\nContent-Length: 18446744073709551615\r\n\r\n");
+        b.extend_from_slice(&j);
+        assert_eq!(&next_jpeg(&mut b).unwrap()[..], &j);
     }
 }

@@ -49,7 +49,7 @@ fn map(v: &Value, j: &Value, s: &mut PrinterState) {
         else if on("cancelling") { Status::Cancelled } else if on("printing") || on("resuming") { Status::Printing }
         else if on("operational") {
             let done = j["progress"]["completion"].as_f64().unwrap_or(0.0) >= 100.0;
-            if was.active() { if done { Status::Complete } else { Status::Cancelled } } else if matches!(was, Status::Complete | Status::Cancelled) { was } else { Status::Idle }
+            if was.active() { if done { Status::Complete } else { Status::Cancelled } } else if was == Status::Offline && done { Status::Complete } else if matches!(was, Status::Complete | Status::Cancelled) { was } else { Status::Idle }
         } else { Status::Offline };
     s.message = if s.status == Status::Error { v["state"]["text"].as_str().unwrap_or("").into() } else { String::new() };
     let f = |x: &Value| x.as_f64().unwrap_or(0.0);
@@ -172,5 +172,20 @@ impl Driver for OctoPrint {
         u.path_segments_mut().map_err(|_| anyhow!("bad address"))?.extend(["api", "files", "local"]).extend(path.split('/'));
         self.http.delete(u).header("X-Api-Key", &self.key).send().await?.error_for_status().context("OctoPrint did not delete it")?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ended_out_of_sight() {
+        let (v, j) = (json!({"state":{"flags":{"operational":true}}}), |c: f64| json!({"job":{"file":{"name":"a.gcode"}},"progress":{"completion":c}}));
+        let mut s = PrinterState::default();
+        map(&v, &j(100.0), &mut s);
+        assert_eq!(s.status, Status::Complete);
+        s.status = Status::Offline;
+        map(&v, &j(40.0), &mut s);
+        assert_eq!(s.status, Status::Idle);
     }
 }

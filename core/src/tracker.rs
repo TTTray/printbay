@@ -83,7 +83,11 @@ fn status(app: &Arc<App>, p: &Arc<Printer>, from: Status, to: Status, runs: &Arc
         }
         return;
     }
-    let Some(run) = runs.lock().remove(&p.id) else { return };
+    let Some(run) = runs.lock().remove(&p.id) else {
+        // It ended while nobody was looking.
+        if from == Status::Offline { close_rows(app, p, None, if to == Status::Complete { &job.file } else { "" }) }
+        return;
+    };
     p.update(|s| s.risk = None);
     let end = match to { Status::Complete => "complete", Status::Error => "error", _ => "cancelled" };
     if let Some(id) = run.row {
@@ -116,16 +120,25 @@ fn dur(s: i64) -> String {
     if h > 0 { format!("{h} h {m} min") } else { format!("{} min", m.max(1)) }
 }
 
+/// End rows whose print is over, except `keep`. Only the file the printer says it finished counts as done.
+fn close_rows(app: &App, p: &Printer, keep: Option<i64>, done: &str) {
+    if p.cfg.read().kind == crate::config::Kind::Klipper { return }
+    let n = app.db.0.lock().execute("UPDATE history SET ended=?1, status=CASE WHEN ?2!='' AND file=?2 THEN 'complete' ELSE 'interrupted' END WHERE printer=?3 AND ended IS NULL AND id!=?4", params![now(), done, p.id, keep.unwrap_or(-1)]);
+    if n.is_ok_and(|n| n > 0) { app.changed("history") }
+}
 /// Printers without their own history get a row here. One left open by a restart is picked up again.
 fn open_row(app: &App, p: &Printer, file: &str) -> Option<i64> {
     if p.cfg.read().kind == crate::config::Kind::Klipper { return None }
     let c = app.db.0.lock();
     if let Some(id) = c.query_row("SELECT id FROM history WHERE printer=?1 AND file=?2 AND ended IS NULL AND started>?3 ORDER BY id DESC", params![p.id, file, now() - 4 * 86400], |r| r.get(0)).optional().ok().flatten() {
+        drop(c);
+        close_rows(app, p, Some(id), "");
         return Some(id);
     }
     c.execute("INSERT INTO history(printer,ext,file,status,started) VALUES(?1,?2,?3,'printing',?4)", params![p.id, format!("pb-{}", crate::auth::random_token(8)), file, now()]).ok()?;
     let id = c.last_insert_rowid();
     drop(c);
+    close_rows(app, p, Some(id), "");
     app.changed("history");
     Some(id)
 }

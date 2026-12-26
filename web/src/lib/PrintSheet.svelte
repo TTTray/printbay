@@ -11,7 +11,8 @@
   let pid = $state(''), plate = $state(1), copies = $state(1), at = $state(''), busy = $state(false), ams = $state(true), level = $state(true), flow = $state(true), lapse = $state(false), map = $state<Record<number, number>>({})
   $effect.pre(() => { if (!pid) { const m = fits.find(p => file.meta.printer && (p.model + p.name).toLowerCase().includes(file.meta.printer.toLowerCase().split(' ').pop()!)); pid = (m ?? fits.find(p => ready(p.s)) ?? fits[0])?.id ?? '' } if (file.meta.plates.length && !file.meta.plates.some(p => p.n === plate)) plate = file.meta.plates[0].n })
   const p = $derived(app.printers.find(x => x.id === pid)), info = $derived(file.meta.plates.find(x => x.n === plate)), need = $derived(info?.filaments ?? file.meta.filaments)
-  const trays = $derived((p?.s.ams ?? []).flatMap(a => a.trays.map(t => ({ ...t, n: Number(a.id) * 4 + Number(t.id), label: `${a.name} slot ${Number(t.id) + 1}` }))).filter(t => t.material))
+  // The external spool is not an AMS slot: it is used when the AMS is off.
+  const trays = $derived((p?.s.ams ?? []).filter(a => a.id !== 'ext').flatMap(a => a.trays.map(t => ({ ...t, n: Number(a.id) * 4 + Number(t.id), label: `${a.name} slot ${Number(t.id) + 1}` }))).filter(t => t.material))
   const rgb = (c: string) => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) || 0)
   const off = (a: string, b: string) => { const x = rgb(a), y = rgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) }
   const alike = (t: Tray, k: string) => t.material.toUpperCase().includes(k.toUpperCase().split('-')[0])

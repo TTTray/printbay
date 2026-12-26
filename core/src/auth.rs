@@ -396,7 +396,9 @@ pub fn cookie(app: &App, headers: &HeaderMap, peer: IpAddr, value: &str, days: i
     let https = (app.env.trusted_proxies.contains(&peer)
         && headers.get("x-forwarded-proto").is_some_and(|v| v == "https"))
         || app.env.public_url.as_ref().is_some_and(|u| {
-            u.scheme() == "https" && headers.get(header::HOST).and_then(|h| h.to_str().ok()) == u.host_str()
+            // Browsers put the port in Host whenever it is not the usual one.
+            let host = u.host_str().map(|h| u.port().map(|p| format!("{h}:{p}")).unwrap_or(h.into()));
+            u.scheme() == "https" && headers.get(header::HOST).and_then(|h| h.to_str().ok()) == host.as_deref()
         });
     format!("pb={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={}{}", days * 86400, if https { "; Secure" } else { "" })
 }

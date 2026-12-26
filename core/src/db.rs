@@ -69,6 +69,8 @@ impl Db {
         for (t, n, kind) in ADDED {
             if c.query_row("SELECT 1 FROM pragma_table_info(?1) WHERE name=?2", [t, n], |_| Ok(())).optional()?.is_none() { c.execute_batch(&format!("ALTER TABLE {t} ADD COLUMN {n} {kind}"))?; }
         }
+        // An older page saved the external spool under this name.
+        c.execute("UPDATE spools SET slot='' WHERE slot='NaN'", [])?;
         Ok(Self(Mutex::new(c)))
     }
     pub fn get<T: DeserializeOwned>(&self, k: &str) -> Option<T> {

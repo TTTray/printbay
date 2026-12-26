@@ -12,7 +12,7 @@
   const left = (s: Spool) => Math.max(0, s.weight_g - s.used_g)
   const kinds = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PLA-CF', 'PETG-CF', 'PET-CF', 'PA', 'PA-CF', 'PPA-CF', 'PC', 'PVA']
   // Every place a spool can sit.
-  const places = $derived(app.printers.flatMap(p => [{ k: p.id + '|', t: p.s.ams.length ? `${p.name}, spool holder` : p.name }, ...p.s.ams.flatMap(a => a.trays.map(t => ({ k: `${p.id}|${Number(a.id) * 4 + Number(t.id)}`, t: `${p.name}, ${a.name} slot ${Number(t.id) + 1}` })))]))
+  const places = $derived(app.printers.flatMap(p => [{ k: p.id + '|', t: p.s.ams.length ? `${p.name}, spool holder` : p.name }, ...p.s.ams.filter(a => a.id !== 'ext').flatMap(a => a.trays.map(t => ({ k: `${p.id}|${Number(a.id) * 4 + Number(t.id)}`, t: `${p.name}, ${a.name} slot ${Number(t.id) + 1}` })))]))
   const at = (s: Spool) => !s.printer ? '' : places.find(p => p.k === `${s.printer}|${s.slot}`)?.t ?? printer(s.printer)?.name ?? ''
   const open = (s?: Spool) => { e = s ? { ...s, left: Math.round(left(s)) } : { id: 0, name: '', material: 'PLA', color: '#F7F7F7', price: 0, weight_g: 1000, used_g: 0, printer: '', slot: '', archived: false, left: 1000 }; place = s?.printer ? `${s.printer}|${s.slot}` : '' }
   const save = async (o: Partial<Spool> = {}) => { const { left, ...s } = $state.snapshot(e!), [p, slot] = place.split('|'); if (await run(() => post('spools', { ...s, used_g: Math.max(0, s.weight_g - left), printer: p ?? '', slot: slot ?? '', ...o }), 'Saved')) e = null }

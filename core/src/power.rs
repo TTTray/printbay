@@ -36,7 +36,9 @@ pub async fn plug(http: &reqwest::Client, c: &PrinterCfg, on: Option<bool>) -> R
             let b = crate::driver::base_url(if p.address.is_empty() { &c.address } else { &p.address }, 7125);
             let u = format!("{b}/machine/device_power/device");
             let r = match on { None => http.get(u).query(&[("device", &p.device)]), Some(on) => http.post(u).query(&[("device", p.device.as_str()), ("action", if on { "on" } else { "off" })]) };
-            word(&json_of(if c.secret.is_empty() { r } else { r.header("X-Api-Key", &c.secret) }).await?["result"][&p.device])
+            // The printer's key goes only to the printer.
+            let own = b == crate::driver::base_url(&c.address, 7125);
+            word(&json_of(if c.secret.is_empty() || !own { r } else { r.header("X-Api-Key", &c.secret) }).await?["result"][&p.device])
         }
         "homeassistant" => {
             let b = crate::driver::base_url(&p.address, 8123);
@@ -91,6 +93,8 @@ pub async fn run(app: Arc<App>) {
                 let now = plug(&app.http, &c, None).await.ok();
                 if p.state.lock().power != now { p.update(|s| s.power = now) }
                 if !p.off_soon.load(Ordering::Relaxed) { return }
+                // Already off, so the wish is met. Kept, it would cut the power when someone turns it on again.
+                if now == Some(false) { p.off_soon.store(false, Ordering::Relaxed); p.update(|s| s.cooling_off = false); return }
                 let (st, warm) = { let s = p.state.lock(); (s.status, s.heaters.iter().any(|h| h.target > 0.0)) };
                 if st.active() || warm {
                     // Someone started using it again.

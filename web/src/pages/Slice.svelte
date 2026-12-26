@@ -21,7 +21,7 @@
   const models = $derived(files.filter(f => f.meta.kind === 'model')), file = $derived(models.find(f => f.id === fid)), multi = $derived(!!file?.name.toLowerCase().endsWith('.3mf'))
   const ml = $derived(machines.filter(m => m.user || all || m.name === machine || app.printers.some(p => m.name.toLowerCase().includes((p.model || p.name).toLowerCase().replace(/^(creality|bambu lab|elegoo)\s*/i, '').trim()))))
   const start = async () => {
-    busy = true; const n = (v: string) => v === '' ? undefined : Number(v)
+    busy = true; const n = (v: string | number | null) => v === '' || v == null ? undefined : Number(v)
     localStorage.setItem('pb-machine', machine); localStorage.setItem('pb-slice-' + machine, JSON.stringify({ process, filament: fils[0], plate }))
     await run(() => post('slice', { file_id: fid, set: { machine, process, filaments: fils, plate, infill: n(infill), walls: n(walls), layer: n(layer), supports: supports === '' ? undefined : supports === 'on', brim: brim === '' ? undefined : brim === 'on', scale, copies: multi ? undefined : copies, orient } }), 'Slicing started'); busy = false
   }

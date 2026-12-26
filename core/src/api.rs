@@ -364,7 +364,7 @@ async fn del_cfg(State(app): A, u: User, Path(id): Path<String>) -> R<Json<Value
         c.execute("DELETE FROM queue WHERE printer=?1", [&id])?;
         // Nobody will see how a running print ends, so it must not stay open for ever.
         c.execute("DELETE FROM history WHERE printer=?1 AND ended IS NULL", [&id])?;
-        for k in ["off", "bed_clear", "backup", "pace"] { c.execute("DELETE FROM kv WHERE k=?1", [format!("{k}:{id}")])?; }
+        for k in ["off", "bed_clear", "bed_job", "backup", "pace"] { c.execute("DELETE FROM kv WHERE k=?1", [format!("{k}:{id}")])?; }
     }
     let _ = std::fs::remove_file(app.env.data.join("last").join(format!("{id}.jpg")));
     for f in std::fs::read_dir(app.env.data.join("tmp"))?.flatten() { if f.file_name().to_string_lossy().starts_with(&format!("{id}-")) { let _ = std::fs::remove_file(f.path()); } }
@@ -400,7 +400,11 @@ async fn probe(http: &reqwest::Client, c: &PrinterCfg) -> anyhow::Result<Value> 
         }
     }
 }
-async fn test_printer(State(app): A, _u: User, Json(c): Json<PrinterCfg>) -> R<Json<Value>> { Ok(Json(probe(&app.http, &c).await?)) }
+async fn test_printer(State(app): A, _u: User, Json(mut c): Json<PrinterCfg>) -> R<Json<Value>> {
+    // The page never gets the saved key back, so use it here, but only at the address it was saved for.
+    if let Some(p) = app.printer(&c.id).filter(|_| c.secret.is_empty()) { let o = p.cfg.read(); if o.kind == c.kind && place(&o) == place(&c) { c.secret = o.secret.clone() } }
+    Ok(Json(probe(&app.http, &c).await?))
+}
 #[derive(Deserialize)]
 struct Disc { #[serde(default)] net: String }
 async fn discover(State(app): A, u: User, Json(d): Json<Disc>) -> R<Json<Value>> {
@@ -483,11 +487,15 @@ async fn file_rename(State(app): A, _u: User, Path(id): Path<i64>, Json(r): Json
 async fn send_file(p: &FsPath, ctype: &str, h: &HeaderMap, save: Option<&str>) -> anyhow::Result<Response> {
     let mut f = tokio::fs::File::open(p).await.map_err(|_| anyhow!("That file is missing."))?;
     let len = f.metadata().await?.len();
-    let range = h.get(header::RANGE).and_then(|v| v.to_str().ok()).and_then(|r| r.strip_prefix("bytes=")).filter(|r| !r.contains(',')).and_then(|r| {
+    // Numbers get used again after a delete, but the name on disk is unique. Browsers must ask before using their copy.
+    let tag = format!("\"{}\"", p.file_name().and_then(|n| n.to_str()).unwrap_or(""));
+    let says = |k| h.get(k).and_then(|v| v.to_str().ok());
+    if says(header::IF_NONE_MATCH).is_some_and(|v| v.contains(&tag)) { return Ok(Response::builder().status(304).header(header::ETAG, tag).header(header::CACHE_CONTROL, "private, no-cache").body(Body::empty())?) }
+    let range = h.get(header::RANGE).filter(|_| says(header::IF_RANGE).is_none_or(|v| v == tag)).and_then(|v| v.to_str().ok()).and_then(|r| r.strip_prefix("bytes=")).filter(|r| !r.contains(',')).and_then(|r| {
         let (a, b) = r.split_once('-')?;
         match (a.parse::<u64>(), b.parse::<u64>()) { (Ok(a), Ok(b)) => Some((a, b.min(len.checked_sub(1)?))), (Ok(a), _) => Some((a, len.checked_sub(1)?)), (_, Ok(n)) => Some((len.saturating_sub(n), len.checked_sub(1)?)), _ => None }
     });
-    let mut r = Response::builder().header(header::CONTENT_TYPE, ctype).header(header::ACCEPT_RANGES, "bytes").header(header::CACHE_CONTROL, "private, max-age=86400");
+    let mut r = Response::builder().header(header::CONTENT_TYPE, ctype).header(header::ACCEPT_RANGES, "bytes").header(header::ETAG, tag).header(header::CACHE_CONTROL, "private, no-cache");
     if let Some(n) = save { r = r.header(header::CONTENT_DISPOSITION, attach(n)) }
     let (a, n) = match range {
         Some((a, b)) if a <= b => { r = r.status(206).header(header::CONTENT_RANGE, format!("bytes {a}-{b}/{len}")); (a, b - a + 1) }
