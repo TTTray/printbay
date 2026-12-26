@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Client for the optional helper container: Bambu plugin, slicing, failure detection.
 use crate::{config::Env, model::StartOpts};
 use anyhow::{Context, Result, anyhow, bail};

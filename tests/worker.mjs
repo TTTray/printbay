@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // End-to-end check of the helper: Bambu account route (with a fake plugin), slicing, detection.
 // Needs: PW_ORCA, PW_PROFILES, PW_MODEL, PW_BAMBU_HOST, PW_BAMBU_LIB. Ports 18190/18195, so it can run beside e2e.mjs.
 import { execFileSync, spawn } from 'node:child_process'

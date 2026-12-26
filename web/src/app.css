@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
 :root {
   --canvas: #1A4B8C; --panel: rgba(16,52,102,.55); --solid: #153F78; --nav: rgba(20,62,118,.92);
   --ink: #fff; --line: rgba(255,255,255,.85); --rule: rgba(255,255,255,.6); --faint: rgba(255,255,255,.28);

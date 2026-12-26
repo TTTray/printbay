@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 FROM debian:trixie-slim AS profiles
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates git >/dev/null
 RUN git clone -q --depth 1 --branch v2.5.4 --filter=blob:none --sparse https://github.com/OrcaSlicer/OrcaSlicer /o 2>/dev/null && cd /o && git sparse-checkout set --no-cone '/resources/profiles/**/*.json' '/resources/profiles/*.json' && mv resources/profiles /profiles
@@ -22,6 +23,7 @@ COPY --from=profiles /profiles /app/profiles
 COPY --from=build /s/target/release/printbay-worker /s/bambu-host/host /app/
 COPY --from=build --chown=1000:1000 /data /data
 COPY worker/model /app/model
+COPY LICENSE THIRD-PARTY.md /app/
 RUN mkdir /app/cert && cp /opt/orca/resources/cert/slicer_base64.cer /app/cert/
 # Bambu's plugin looks for certificates in a folder that exists only on its maker's computer.
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt

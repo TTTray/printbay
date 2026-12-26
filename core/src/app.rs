@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 use crate::{camera::Cam, config::*, db::Db, driver::Driver, model::*, worker::Worker};
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;

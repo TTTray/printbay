@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Klipper printers through Moonraker's WebSocket.
 use super::*;
 use anyhow::{Context, anyhow};

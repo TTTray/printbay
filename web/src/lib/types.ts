@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 export type Status = 'offline' | 'idle' | 'busy' | 'printing' | 'paused' | 'complete' | 'cancelled' | 'error'
 export interface Heater { id: string; name: string; kind: string; temp: number; target: number; max: number; power: number | null; settable: boolean }
 export interface Tray { id: string; material: string; color: string; remain: number | null; active: boolean }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Attacks from outside and by a signed-in person. Each one worked once, or nearly did.
 import { spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'

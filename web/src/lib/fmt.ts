@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import type { State, Status } from './types'
 export const dur = (s: number | null | undefined) => { if (s == null || !isFinite(s)) return '--'; const m = Math.max(0, Math.round(s / 60)); return m < 1 ? '<1m' : m < 60 ? m + 'm' : m < 1440 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${Math.floor(m / 1440)}d ${Math.floor(m % 1440 / 60)}h` }
 export const size = (b: number) => b < 1e6 ? Math.max(1, Math.round(b / 1e3)) + ' KB' : b < 1e9 ? (b / 1e6).toFixed(1) + ' MB' : (b / 1e9).toFixed(2) + ' GB'

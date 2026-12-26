@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Print queue. A job starts by itself only when its time has come and the bed was marked clear.
 use crate::{app::{App, Printer}, library, model::*};
 use anyhow::{Result, anyhow, bail};

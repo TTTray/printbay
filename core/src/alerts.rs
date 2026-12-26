@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Messages out: Telegram, Discord, Slack, ntfy, Pushover, Gotify, any webhook, and phone notifications.
 use crate::{app::{App, Printer}, config::{AlertCfg, Channel}, webpush};
 use anyhow::{Result, anyhow, bail};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Notifications straight to phones and browsers (Web Push: RFC 8291, 8188 and 8292).
 use crate::{app::App, model::now};
 use anyhow::{Result, bail};

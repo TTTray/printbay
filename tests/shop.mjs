@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Spools, costs, checks, failures, power, any-printer queue, view-only accounts, backups, alert services and bots. Simulators only.
 import { spawn, execFileSync } from 'node:child_process'
 import { createDecipheriv, createECDH, createHmac, randomBytes } from 'node:crypto'

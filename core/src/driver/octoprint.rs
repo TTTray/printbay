@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Any printer behind OctoPrint. Polled, because its push channel needs a login session.
 use super::*;
 use anyhow::{Context, anyhow};

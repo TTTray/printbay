@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Health checks: breaks things on purpose and reads what the Telegram bot says. Simulators only, one round per second.
 // Its data sits on the normal disk, because the storage check looks at real free space.
 import { spawn } from 'node:child_process'

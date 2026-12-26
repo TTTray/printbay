@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Web routes for the workshop features.
 use crate::{api::E, app::App, auth::{self, User}, backup, library, model::StartOpts, power, shop, webpush};
 use anyhow::anyhow;

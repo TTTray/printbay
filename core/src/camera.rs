@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! One connection per camera, shared by everyone watching and closed when nobody is.
 use crate::{app::App, config::PrinterCfg, mp4, video};
 use anyhow::{Context, Result, anyhow, bail};

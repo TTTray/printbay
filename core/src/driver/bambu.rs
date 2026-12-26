@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Bambu Lab printers. Status and commands can each travel two ways: straight to the printer,
 //! or through the owner's Bambu account using Bambu's own network plugin in the helper.
 use super::*;

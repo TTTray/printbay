@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Builds the images. "build.sh core" makes only the dashboard; everything Klipper works with just that.
 # ORCA_DIR=/opt/orca-slicer uses an unpacked OrcaSlicer 2.5.4 you already have instead of downloading it (201 MB).
 set -e

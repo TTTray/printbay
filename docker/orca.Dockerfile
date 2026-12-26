@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # OrcaSlicer's own release, unpacked, plus its printer profiles as plain files.
 FROM debian:trixie-slim AS get
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl git >/dev/null

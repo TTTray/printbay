@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Smart plugs. Turning a hot printer off stops its fans too, so that takes an explicit "now".
 use crate::{alerts::{self, Kind}, app::{App, Printer}, config::{PowerCfg, PrinterCfg}, model::*};
 use anyhow::{Result, anyhow, bail};

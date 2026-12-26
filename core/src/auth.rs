@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Login: password plus authenticator code, or a passkey. Accounts are created with a one-time code.
 use crate::{app::App, config::Env, model::now};
 use anyhow::{Result, anyhow, bail};

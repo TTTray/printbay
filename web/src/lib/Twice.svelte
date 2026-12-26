@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   // Guards against a stray tap: the second tap does it.
   import type { Snippet } from 'svelte'

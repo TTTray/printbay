@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Looks at everything once a minute and says so when something needs a person, and again when it is fine.
 use crate::{alerts::{self, Kind}, app::{App, Printer}, config::{self, AlertCfg, BambuRoute}, model::*, queue};
 use serde::{Deserialize, Serialize};

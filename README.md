@@ -95,6 +95,12 @@ tests/all.sh             # all suites at once, about a minute, on simulated prin
 
 `tests/worker.mjs` runs when `PW_ORCA`, `PW_PROFILES`, `PW_MODEL`, `PW_BAMBU_HOST` and `PW_BAMBU_LIB` are set (`bambu-host/fake.cpp` is the stand-in plugin). A new kind of printer is one file in `core/src/driver/`.
 
-## Credits
+## License
 
-PrintGuard by Oliver Bravery (AGPL-3.0, detection model), OrcaSlicer (AGPL-3.0), bambu-gateway by leolobato (MIT, plugin host design), nlohmann/json (MIT), OpenH264 (BSD), Inter and JetBrains Mono (OFL). Bambu's network plugin is Bambu Lab's and is downloaded from them. Fine for personal use; the AGPL parts matter if you give this to others.
+Copyright (C) 2026 TTTray
+
+Print Bay is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes WITHOUT ANY WARRANTY. The full text is in [LICENSE](LICENSE).
+
+In short: anyone may use, change and share it, even for money. Whoever passes it on, or lets other people use a changed version over a network, must give those people the complete source code under this same license. If you change Print Bay and let others use it, point the "Source code" link under Settings, About at your version.
+
+A few parts belong to others and keep their own terms: see [THIRD-PARTY.md](THIRD-PARTY.md). The detection model and `bambu-host/params.h` are under version 3 only, so the whole, with those parts, is under version 3. Bambu's network plugin is not free software and is not included. The helper downloads it from Bambu Lab.

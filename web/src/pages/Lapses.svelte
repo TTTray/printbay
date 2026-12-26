@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { api, get } from '../lib/api'
   import { app, printer, run } from '../lib/store.svelte'

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Failed-print detection with the "Light" model from PrintGuard by Oliver Bravery
 //! (github.com/oliverbravery/PrintGuard), used under AGPL-3.0. Loaded for a print, dropped after.
 use anyhow::{Context, Result, ensure};

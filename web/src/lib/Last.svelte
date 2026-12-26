@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   // The newest picture we have of a printer that is not answering, with the time it was taken.
   import { ago, when } from './fmt'

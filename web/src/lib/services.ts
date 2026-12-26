@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 type Key = 'url' | 'token' | 'to' | 'user'
 export interface Service { name: string; what: string; steps: string[]; bot?: string; fields: { key: Key; label: string; secret?: boolean; hint?: string; bot?: boolean }[] }
 export const services: Record<string, Service> = {

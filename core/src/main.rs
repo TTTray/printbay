@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // The printers speak classic TLS, so the plain ring provider is the right one.
 #![allow(deprecated)]
 mod alerts;

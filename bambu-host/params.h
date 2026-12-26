@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) the OrcaSlicer and Bambu Studio authors
 // Layout of plugin series 02.08.04 (OrcaSlicer 2.5.4, bambu_networking.hpp). Order matters.
 #pragma once
 #include <string>

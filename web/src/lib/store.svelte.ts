@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 import { api, get, onSignedOut } from './api'
 import type { Line, Printer } from './types'
 export const app = $state({

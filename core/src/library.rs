@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Files kept on the server: sliced prints and models waiting to be sliced.
 use crate::{app::App, model::*};
 use anyhow::{Context, Result, anyhow, bail};

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Picture conversions: H.264 keyframe to JPEG, and JPEG frames to a timelapse.
 use crate::mp4;
 use anyhow::{Result, anyhow, bail};

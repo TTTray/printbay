@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Runs Bambu Lab's own network plugin, the one Bambu Studio and OrcaSlicer load, in a process of
 // its own. Speaks JSON lines: requests on stdin, replies and events on stdout.
 //

@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-or-later
 # Every suite at once, each in a private network so their ports cannot clash. Build first: cargo build
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d); R=0

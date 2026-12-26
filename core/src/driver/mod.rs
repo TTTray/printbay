@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 pub mod bambu;
 pub mod moonraker;
 pub mod octoprint;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 use crate::{alerts, app::App, auth::{self, User}, config::*, driver, library, model::*, queue, slice};
 use anyhow::{Context, anyhow, bail};
 use axum::{

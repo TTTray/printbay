@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Video through the Bambu account: "host cam <library>" reads one address on stdin and writes frames to stdout.
 // Record: 4 bytes length, 1 byte flags (1 full picture, 2 size "w h"), 8 bytes time in 100 ns, data. Big endian.
 #pragma once

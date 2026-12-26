@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The workshop side: filament spools, costs, checks before a print, why prints failed, maintenance.
 use crate::{alerts::{self, Kind}, app::{App, Printer}, config::Kind as PKind, library::{self, FileRow, Filament}, model::*};
 use anyhow::{Result, anyhow, bail};

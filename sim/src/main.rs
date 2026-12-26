@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Stand-in printers for testing. Nothing here ever talks to real hardware.
 //!   7125+BASE Klipper/Moonraker (behaves like a Creality K1), 8883+BASE Bambu MQTT, 990+BASE FTPS,
 //!   5000+BASE OctoPrint, 8443+BASE Telegram

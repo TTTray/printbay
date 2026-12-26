@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { app, drop, load } from './lib/store.svelte'
   import Login from './pages/Login.svelte'

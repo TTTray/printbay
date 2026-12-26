@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Drives the real page in headless Chrome at phone and desktop size against the simulators. Pictures go to SHOTS.
 import { spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'

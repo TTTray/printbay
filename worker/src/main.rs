@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Optional helper. Holds everything heavy or closed-source, and is never reachable from outside.
 #![allow(deprecated)]
 mod bambu;

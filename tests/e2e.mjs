@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // End-to-end check against the simulators. Starts everything itself; touches no real printer.
 import { spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Commands from Telegram and Discord. Only the person set up for the bot is obeyed.
 use crate::{alerts::{self, Button}, app::{App, Printer}, config::{AlertCfg, Channel}, library, model::*, power, queue, shop};
 use anyhow::{Result, anyhow, bail};

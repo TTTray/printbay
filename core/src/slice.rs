@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Slicing jobs. The work happens in the helper; results land in the file library.
 use crate::{app::App, library, model::now};
 use anyhow::{Result, bail};

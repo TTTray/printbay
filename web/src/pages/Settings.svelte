@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <script lang="ts">
   import { api, get, post } from '../lib/api'
   import { app, printer, run, signOut, toast } from '../lib/store.svelte'
@@ -114,7 +115,8 @@
   {:else if tab === 'about'}
     <dl class="block"><div><dt class="cap">Title</dt><dd>Print Bay</dd></div><div><dt class="cap">Rev.</dt><dd class="num">{app.version}</dd></div><div><dt class="cap">Helper</dt><dd>{help?.on ? help.error ? 'Not answering' : 'Running' : 'Not used'}</dd></div><div><dt class="cap">Slicer</dt><dd>{help?.slicer ?? 'None'}</dd></div></dl>
     <section class="panel stack"><h2>Put it on your phone</h2><p><b>iPhone:</b> in Safari, tap Share, then Add to Home Screen.</p><p><b>Android:</b> in Chrome, open the menu, then Add to Home screen or Install.</p></section>
-    <section class="panel stack"><h2>Credits</h2><p>Failure detection uses the Light model from <a href="https://github.com/oliverbravery/PrintGuard" target="_blank" rel="noreferrer">PrintGuard</a> by Oliver Bravery (AGPL-3.0).</p><p>Slicing uses <a href="https://github.com/OrcaSlicer/OrcaSlicer" target="_blank" rel="noreferrer">OrcaSlicer</a> (AGPL-3.0). The Bambu plugin host follows <a href="https://github.com/leolobato/bambu-gateway" target="_blank" rel="noreferrer">bambu-gateway</a> (MIT). Bambu's network plugin belongs to Bambu Lab.</p><p>Fonts: Inter and JetBrains Mono (SIL Open Font License).</p></section>
+    <section class="panel stack"><h2>License</h2><p>Copyright (C) 2026 TTTray. Print Bay is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html" target="_blank" rel="noreferrer">GNU Affero General Public License</a>, version 3 or any later version. You may use, change and share it under those terms. It comes with no warranty.</p><p><a href="https://github.com/TTTray/printbay" target="_blank" rel="noreferrer">Source code</a></p></section>
+    <section class="panel stack"><h2>Credits</h2><p>Failure detection uses the Light model from <a href="https://github.com/oliverbravery/PrintGuard" target="_blank" rel="noreferrer">PrintGuard</a> by Oliver Bravery, copyright (C) 2026 (AGPL-3.0).</p><p>Slicing uses <a href="https://github.com/OrcaSlicer/OrcaSlicer" target="_blank" rel="noreferrer">OrcaSlicer</a> (AGPL-3.0). The Bambu plugin host follows <a href="https://github.com/leolobato/bambu-gateway" target="_blank" rel="noreferrer">bambu-gateway</a> (MIT). Bambu's network plugin belongs to Bambu Lab.</p><p>Fonts: Inter and JetBrains Mono (SIL Open Font License).</p></section>
   {/if}
 </div>
 {#if cfg}<Sheet title={cfg.id ? 'Edit printer' : 'Add printer'} close={() => cfg = null}><form class="stack" onsubmit={save}>

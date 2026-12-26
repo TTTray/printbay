@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Heater watchdog and failure detection, against the simulators and a stand-in helper that calls every picture a failure.
 import { spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'

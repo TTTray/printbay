@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 // Test stand-in for Bambu's plugin: same entry points, one pretend P2S, no network.
 #include <chrono>
 #include <cstdlib>

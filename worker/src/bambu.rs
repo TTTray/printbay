@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Looks after Bambu's network plugin: fetch it, sign in, keep it running only while it is needed.
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use axum::{body::Bytes, extract::ws::{Message, WebSocket}};

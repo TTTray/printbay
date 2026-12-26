@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! The web page, built into the program and already compressed.
 use axum::{body::Body, http::{HeaderMap, StatusCode, Uri, header}, response::Response};
 use rust_embed::Embed;

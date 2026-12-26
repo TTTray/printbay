@@ -2,6 +2,10 @@
 resolver = "3"
 members = ["core", "worker", "sim"]
 
+[workspace.package]
+license = "AGPL-3.0-or-later"
+repository = "https://github.com/TTTray/printbay"
+
 [workspace.dependencies]
 anyhow = "1"
 async-trait = "0.1"

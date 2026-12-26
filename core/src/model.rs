@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Printer-neutral state and commands. Every driver fills in the same shape,
 //! and `caps` tells the page which controls to show.
 use serde::{Deserialize, Serialize};

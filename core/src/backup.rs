@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Copies of each Klipper printer's settings files, kept only when something changed.
 use crate::{app::{App, Printer}, config::Kind, model::now};
 use anyhow::{Result, bail};

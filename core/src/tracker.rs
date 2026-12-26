@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
 //! Turns printer events into history, alerts, timelapses, failure checks and heater warnings.
 use crate::{alerts::{self, Kind}, shop, app::{App, Event, Printer, TEMP_STEP}, model::*, video::{Recorder, pics_path}};
 use parking_lot::Mutex;
