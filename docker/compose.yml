@@ -13,7 +13,10 @@ services:
       PB_TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       PB_WORKER_URL: ${WORKER_URL-http://worker:8091}
       PB_WORKER_KEY: ${WORKER_KEY:?run docker/build.sh first}
-    volumes: ["${DATA:-./data}/core:/data"]
+      # FOLDER=/path/to/your/models lets Print Bay work from that folder. FOLDER_NAME is what the page calls it.
+      PB_FOLDER: ${FOLDER:+/folder}
+      PB_FOLDER_NAME: ${FOLDER_NAME:-}
+    volumes: ["${DATA:-./data}/core:/data", "${FOLDER:-./data/folder}:/folder"]
     networks: [front, helper]
     user: "${RUN_AS:-1000:1000}"
     read_only: true

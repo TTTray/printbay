@@ -27,7 +27,7 @@ pub fn start(app: &Arc<App>, file_id: i64, set: Value) -> Result<u64> {
         let r = go(&app, &f, &set).await;
         if let Some(j) = app.slices.lock().iter_mut().find(|j| j.id == id) {
             match &r {
-                Ok(n) => (j.state, j.file_id) = ("done", Some(*n)),
+                Ok((n, note)) => (j.state, j.file_id, j.note) = ("done", Some(*n), note.clone()),
                 Err(e) => (j.state, j.note) = ("failed", crate::api::plain(&e)),
             }
         }
@@ -35,7 +35,7 @@ pub fn start(app: &Arc<App>, file_id: i64, set: Value) -> Result<u64> {
     });
     Ok(id)
 }
-async fn go(app: &Arc<App>, f: &library::FileRow, set: &Value) -> Result<i64> {
+async fn go(app: &Arc<App>, f: &library::FileRow, set: &Value) -> Result<(i64, String)> {
     let file = tokio::fs::File::open(library::path(app, f)).await?;
     let len = file.metadata().await?.len();
     let part = reqwest::multipart::Part::stream_with_length(reqwest::Body::wrap_stream(tokio_util::io::ReaderStream::new(file)), len).file_name(f.name.clone());
@@ -49,5 +49,15 @@ async fn go(app: &Arc<App>, f: &library::FileRow, set: &Value) -> Result<i64> {
     drop(o);
     let stem = f.name.rsplit_once('.').map(|x| x.0).unwrap_or(&f.name);
     let tag = set["filaments"][0].as_str().map(|s| s.split(" @").next().unwrap_or(s).to_owned()).unwrap_or_default();
-    Ok(library::add(app, tmp, &format!("{stem} {tag}.{ext}")).await?.id)
+    let name = format!("{stem} {tag}.{ext}");
+    let mut note = String::new();
+    if !f.folder.is_empty() {
+        // Next to its model. If that does not work the result is still worth keeping.
+        let dir = f.folder.rsplit_once('/').map(|x| x.0).unwrap_or("");
+        match async { crate::folder::link(app, &crate::folder::put(app, &tmp, dir, &name).await?).await }.await {
+            Ok(r) => { let _ = tokio::fs::remove_file(&tmp).await; return Ok((r.id, format!("Saved as {}.", r.folder))) }
+            Err(e) => note = format!("{}. Print Bay kept it instead.", crate::api::plain(&e).trim_end_matches('.')),
+        }
+    }
+    Ok((library::add(app, tmp, &name).await?.id, note))
 }

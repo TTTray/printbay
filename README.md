@@ -32,6 +32,8 @@ Dashboard only: set `WORKER_URL=` (empty) in `docker/.env` and leave out `--prof
 | `PUBLIC_URL` | The https address, like `https://print.example.com`. Turns on passkeys and phone notifications |
 | `TRUSTED_PROXIES` | The proxy manager's address. Only this address may say who the visitor is. Without it, every visitor looks like the proxy and shares one lockout |
 | `DATA` | Where data goes. Default `docker/data` |
+| `FOLDER` | A folder of models to work from, like `/mnt/user/Share/3D`. `RUN_AS` must be able to read and write it |
+| `FOLDER_NAME` | What the page calls it. Default `My folder` |
 | `RUN_AS` | User and group, like `99:100` on Unraid. Must own the data folder |
 | `TZ` | Time zone |
 
@@ -65,6 +67,10 @@ Telegram and Discord can take commands: `status`, `health`, `photo`, `speed`, `p
 
 Edit a printer, Power. Tasmota, Shelly Gen2 or newer, Home Assistant, or Klipper's own power control. Turning off normally waits for a cool nozzle; "Cut power" does not wait.
 
+## Your own folder
+
+Set `FOLDER` and Files gets a second tab for it. Browse, search, upload, rename, move and delete there, and slice or print straight from it. Nothing is copied: a sliced file is saved next to its model, and a file you open appears in Print Bay's list while staying where it is. If a file was saved again after you opened it, Print Bay asks you to open it again before printing. Nothing is written over, and deleted things wait 30 days in `.deleted` inside the folder. Links that lead out of the folder are ignored. View-only accounts cannot open it.
+
 ## AI agents
 
 Print Bay is an MCP server, so AI agents can run the printers: watch, print, move, heat, send G-code, slice, queue, and change printer settings. Switch it on under Settings, AI agents, make a key for each agent, and give the agent the address and key shown there. For Claude Code:
@@ -75,7 +81,7 @@ claude mcp add --transport http print-bay https://<your address>/mcp --header "A
 
 A second switch lets agents in without a key over Tailscale, and from the home network when they reach Print Bay directly by its IP address. A public address always needs a key, because proxies can be made to pass on a false address. A third switch adds accounts, passwords, keys and alert settings. What they do is in the activity log under their name.
 
-Large files: `curl -T part.stl https://<your address>/mcp/files/part.stl -H "Authorization: Bearer <key>"`
+Large files: `curl -T part.stl https://<your address>/mcp/files/part.stl -H "Authorization: Bearer <key>"`. Add `?folder=PATH` to save it in your own folder.
 
 ## People
 

@@ -8,6 +8,9 @@ import { join } from 'node:path'
 import { setTimeout as nap } from 'node:timers/promises'
 const root = new URL('..', import.meta.url).pathname, dir = mkdtempSync(join(tmpdir(), 'pb-ui-')), out = process.env.SHOTS || dir + '/shots', U = 'http://localhost:18290', bin = process.env.PB_BIN || root + 'target/debug/'
 mkdirSync(out, { recursive: true })
+for (const d of ['Lamp shade', 'A folder with a rather long name for a phone screen']) mkdirSync(dir + '/3d/Projects/' + d, { recursive: true })
+for (const f of ['Projects/Lamp shade/shade.stl', 'Projects/Lamp shade/Lamp_shade_with_a_very_long_name_that_has_no_spaces_v12_final.stl', 'notes.pdf']) writeFileSync(dir + '/3d/' + f, 'x')
+writeFileSync(dir + '/3d/Projects/ready.gcode', '; HEADER\n; model printing time: 1h; total estimated time: 1h\n; total layer number: 100\n; filament used [g] = 12\n; filament_type = PLA\n; printer_model = Creality K1\nG28\n')
 const H = !!process.env.PW_ORCA, kids = []; let log = '', bad = 0, n = 0
 const run = (c, a, env) => { const p = spawn(c, a, { env: { ...process.env, ...env } }); p.stdout.on('data', d => log += d); p.stderr.on('data', d => log += d); kids.push(p); return p }
 const ok = (c, m, x) => { n++; if (!c) { bad++; console.log('FAIL', m, x === undefined ? '' : JSON.stringify(x).slice(0, 500)) } else console.log('ok  ', m) }
@@ -41,7 +44,7 @@ class Tab {
 }
 try {
   const sim = run(bin + 'printbay-sim', [], { SIM_PRINT_SECS: '40' })
-  run(bin + 'printbay', [], { PB_TELEGRAM_API: 'http://127.0.0.1:18443', PB_DATA: dir + '/d', PB_LISTEN: '127.0.0.1:18290', PB_PUBLIC_URL: U, PB_BAMBU_MQTT_PORT: '18883', PB_BAMBU_FTP_PORT: '10990', ...(H ? { PB_WORKER_URL: 'http://127.0.0.1:18295', PB_WORKER_KEY: 'k'.repeat(16) } : {}) })
+  run(bin + 'printbay', [], { PB_TELEGRAM_API: 'http://127.0.0.1:18443', PB_DATA: dir + '/d', PB_LISTEN: '127.0.0.1:18290', PB_FOLDER: dir + '/3d', PB_FOLDER_NAME: '3D', PB_PUBLIC_URL: U, PB_BAMBU_MQTT_PORT: '18883', PB_BAMBU_FTP_PORT: '10990', ...(H ? { PB_WORKER_URL: 'http://127.0.0.1:18295', PB_WORKER_KEY: 'k'.repeat(16) } : {}) })
   if (H) run(bin + 'printbay-worker', [], { PW_KEY: 'k'.repeat(16), PW_DATA: dir + '/w', PW_LISTEN: '127.0.0.1:18295' })
   run('google-chrome-stable', ['--headless=new', '--remote-debugging-port=19222', `--user-data-dir=${dir}/chrome`, '--no-first-run', '--disable-gpu', '--hide-scrollbars', 'about:blank'])
   const code = await until(() => log.match(/setup code: (\S+)/)?.[1])
@@ -86,6 +89,21 @@ try {
     ok(await until(() => t.js(() => [...document.querySelectorAll('label')].some(l => l.innerText.startsWith('Quality') && l.querySelector('select').value))), 'slice page fills in quality and filament'); await t.shot('18b-slice'); const l = await t.layout(); ok(l.scroll <= 0 && !l.small.length, 'slice page fits a phone', l)
     await t.tap('Slice'); ok(await t.see('Results', 15000), 'slice job listed'); await t.js(() => scrollTo(0, 9999)); await t.shot('18c-slice')
   }
+  // The linked folder: browse, make, rename, move, print, slice, delete.
+  {
+    const fits = async (what, shot) => { const l = await t.layout(); ok(l.scroll <= 0 && !l.wide.length && !l.small.length, what + ' fits a phone', l); await t.shot(shot) }, gone = async s => until(() => t.js(s => !document.querySelector('main').innerText.includes(s), s))
+    await t.to('/files'); await t.tap('3D'); ok(await t.see('Projects') && await t.see('notes.pdf'), 'folder opens from Files'); await fits('folder', '15b-folder')
+    await t.js(() => [...document.querySelectorAll('.it a')].find(a => a.innerText.includes('Projects')).click()); ok(await t.see('ready.gcode') && await t.see('Lamp shade'), 'into a folder')
+    await t.tap('New folder'); await t.type('Name', 'Done'); await t.tap('Make it'); ok(await t.see('Folder made') && await t.see('Done'), 'new folder'); await fits('inner folder', '15c-inner')
+    await t.js(() => [...document.querySelectorAll('.it a')].find(a => a.innerText.includes('Lamp shade')).click()); ok(await t.see('shade.stl'), 'deeper'); await fits('long names', '15d-names')
+    await t.js(() => [...document.querySelectorAll('.it .open')].find(a => a.innerText.includes('shade.stl') && !a.innerText.includes('Lamp_')).click()); ok(await t.see('Download'), 'file sheet'); await fits('file sheet', '15e-sheet')
+    await t.tap('Move'); ok(await t.see('Moving shade.stl') || await t.see('Open the folder it should go to'), 'moving'); await t.tap('Projects'); await t.js(() => [...document.querySelectorAll('.it a')].find(a => a.innerText.includes('Done')).click()); await t.see('This folder is empty'); await fits('move bar', '15f-move'); await t.tap('Move here'); ok(await t.see('Moved') && await t.see('shade.stl'), 'moved')
+    await t.tap('Slice'); ok(await t.see(H ? 'The result is saved next to it in 3D' : 'Slicing is not set up'), 'slice page has the model'); await fits('slice from the folder', '15g-slice')
+    await t.to('/folder?path=Projects'); await t.tap('Print'); ok(await t.see('Print now') || await t.see('Print anyway'), 'print sheet for a file in the folder'); await t.shot('15h-print'); await t.tap('Close')
+    await t.type('Search the folder', 'shade'); ok(await t.see('In Projects/Done') || await t.see('Lamp_shade'), 'search')
+    await t.to('/folder?path=Projects/Done'); await t.see('shade.stl'); await t.js(() => document.querySelector('.it .open').click()); await t.tap('Delete'); await t.tap('Tap to delete'); ok(await gone('shade.stl'), 'deleted')
+    await t.to('/files'); ok(await t.see('in 3D'), 'opened files show on the list with where they are'); await t.shot('15i-list')
+  }
   if (process.env.PB_BAMBU_RTSP_PORT) {
     await t.to('/p/' + p2); ok(await until(() => t.js(() => { const v = document.querySelector('video.show'); return v && v.videoWidth > 0 && v.currentTime > 1 }), 25000), 'encrypted H.264 camera plays', await t.js(() => document.querySelector('.cam')?.innerText))
     const a = await t.js(() => document.querySelector('video').currentTime); await nap(2500); const [b, lag] = await t.js(() => { const v = document.querySelector('video'); return [v.currentTime, v.buffered.end(v.buffered.length - 1) - v.currentTime] }); ok(b - a > 1.5 && lag < 2.5, `video keeps moving, ${lag.toFixed(1)} s behind`, [a, b]); await t.shot('29-p2s-cam')
@@ -96,7 +114,7 @@ try {
   await t.to('/settings?tab=account'); await t.tap('Add this device'); ok(await t.see('Passkey added'), 'passkey added'); await t.tap('Sign out'); ok(await t.see('Use a passkey'), 'signed out'); { const sh = await t.js(async () => { const f = async name => { const r = await (await fetch('/api/login/passkey', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) })).json(), o = r.options; return [Object.keys(o).sort().join(), Object.entries(o.publicKey).map(([k, v]) => k + ':' + (k === 'challenge' ? v.length : k === 'allowCredentials' ? Object.keys(v[0]).sort().join('+') : JSON.stringify(v))).sort().join()] }; return [await f(document.querySelector('input').value || localStorage.name || 'tester'), await f('nobody-here')] }); ok(JSON.stringify(sh[0]) === JSON.stringify(sh[1]), 'passkey sign-in looks the same for a made-up name', sh) } await t.tap('Use a passkey'); ok(await until(() => t.js(() => !!document.querySelector('.tabs'))), 'passkey signs in')
   await t.to('/'); const id = await until(() => t.js(() => document.querySelector('.card a')?.getAttribute('href')))
   await t.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }); await t.send('Emulation.setTouchEmulationEnabled', { enabled: false })
-  for (const [p, name] of [['/', '30-desk-fleet'], [id, '31-desk-printer'], ['/files', '32-desk-files'], ['/history', '33-desk-history'], ['/settings', '34-desk-settings']]) { await t.to(p); await nap(1200); const l = await t.layout(); ok(l.scroll <= 0 && !l.wide.length, `desktop ${p}`, l); await t.shot(name) }
+  for (const [p, name] of [['/', '30-desk-fleet'], [id, '31-desk-printer'], ['/files', '32-desk-files'], ['/folder?path=Projects', '32b-desk-folder'], ['/history', '33-desk-history'], ['/settings', '34-desk-settings']]) { await t.to(p); await nap(1200); const l = await t.layout(); ok(l.scroll <= 0 && !l.wide.length, `desktop ${p}`, l); await t.shot(name) }
   // A view-only account: same pages, no controls.
   const inv = await t.js(async () => (await (await fetch('/api/users/invite', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"view":true}' })).json()).code)
   await t.js(async code => { const j = (p, b) => fetch(p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then(r => r.json()); window.enrol = (await j('/api/enrol', { code, name: 'guest', password: 'correct horse battery' })).secret }, inv)

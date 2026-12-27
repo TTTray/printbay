@@ -19,7 +19,7 @@ export interface State {
 }
 export interface Printer { id: string; name: string; model: string; kind: 'klipper' | 'bambu' | 'octoprint'; rotate: number; s: State }
 export interface Filament { id: number; kind: string; color: string; g: number }
-export interface FileRow { id: number; name: string; size: number; added: number; meta: { kind: 'print' | 'model'; est_s: number; g: number; mm: number; layers: number; layer_h: number; printer: string; profile: string; filaments: Filament[]; plates: { n: number; est_s: number; g: number; filaments: Filament[] }[]; thumb: boolean } }
+export interface FileRow { id: number; name: string; size: number; added: number; folder: string; meta: { kind: 'print' | 'model'; est_s: number; g: number; mm: number; layers: number; layer_h: number; printer: string; profile: string; filaments: Filament[]; plates: { n: number; est_s: number; g: number; filaments: Filament[] }[]; thumb: boolean } }
 export interface Spool { id: number; name: string; material: string; color: string; price: number; weight_g: number; used_g: number; printer: string; slot: string; archived: boolean }
 export interface Line { t: number; k: string; s: string }
 export interface QItem { id: number; printer: string; file_id: number; file: string; not_before: number; copies: number; state: string; note: string; est_s: number; g: number; thumb: boolean }

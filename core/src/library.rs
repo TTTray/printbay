@@ -36,7 +36,9 @@ pub struct Meta {
     pub thumb: bool,
 }
 #[derive(Clone, Debug, Serialize)]
-pub struct FileRow { pub id: i64, pub name: String, #[serde(skip)] pub path: String, pub size: i64, pub added: i64, pub meta: Meta }
+pub struct FileRow { pub id: i64, pub name: String, #[serde(skip)] pub path: String, pub size: i64, pub added: i64, pub meta: Meta,
+    /// Where it is in the owner's folder. Empty for files kept by Print Bay itself.
+    pub folder: String, #[serde(skip)] pub mtime: i64 }
 
 pub fn clean_name(n: &str) -> String {
     let n = n.rsplit(['/', '\\']).next().unwrap_or("");
@@ -44,12 +46,23 @@ pub fn clean_name(n: &str) -> String {
     let s = s.trim().trim_start_matches('.').to_owned();
     if s.is_empty() { "file".into() } else { s }
 }
-fn kind_of(n: &str) -> Option<&'static str> {
+pub fn kind_of(n: &str) -> Option<&'static str> {
     let n = n.to_lowercase();
     if n.ends_with(".gcode") || n.ends_with(".gco") || n.ends_with(".g") { Some("print") }
     else if n.ends_with(".stl") || n.ends_with(".3mf") || n.ends_with(".step") || n.ends_with(".stp") || n.ends_with(".obj") { Some("model") }
     else { None }
 }
+
+const ONLY: &str = "Use a G-code, 3MF, STL, STEP or OBJ file.";
+/// What a file is, and its picture.
+pub fn read(p: &Path, name: &str) -> Result<(Meta, Option<Vec<u8>>)> {
+    let kind = kind_of(name).ok_or_else(|| anyhow!("{ONLY}"))?;
+    let (mut m, pic) = if name.to_lowercase().ends_with(".3mf") { read_3mf(p)? } else if kind == "print" { read_gcode(p)? } else { (Meta::default(), None) };
+    if m.kind.is_empty() { m.kind = kind.into() }
+    m.thumb = pic.is_some();
+    Ok((m, pic))
+}
+pub fn picture(p: &Path) -> Result<Option<Vec<u8>>> { Ok(read_3mf(p)?.1) }
 
 /// Move a finished upload into the library.
 pub async fn add(app: &Arc<App>, tmp: PathBuf, name: &str) -> Result<FileRow> {
@@ -59,18 +72,14 @@ pub async fn add(app: &Arc<App>, tmp: PathBuf, name: &str) -> Result<FileRow> {
     r
 }
 async fn add_inner(app: &Arc<App>, tmp: &Path, name: &str) -> Result<FileRow> {
-    let kind = kind_of(name).ok_or_else(|| anyhow!("Use a G-code, 3MF, STL, STEP or OBJ file."))?;
+    if kind_of(name).is_none() { bail!("{ONLY}") }
     let ext = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("bin").to_lowercase();
     let stem = crate::auth::random_token(12);
     let path = app.env.data.join("files").join(format!("{stem}.{ext}"));
     let (t, p2, e2) = (tmp.to_owned(), path.clone(), ext.clone());
     let meta = tokio::task::spawn_blocking(move || -> Result<Meta> {
-        let (mut m, thumb) = if e2 == "3mf" { read_3mf(&t)? } else if kind == "print" { read_gcode(&t)? } else { (Meta::default(), None) };
-        if m.kind.is_empty() { m.kind = kind.into() }
-        if let Some(b) = thumb {
-            std::fs::write(p2.with_extension("png"), b)?;
-            m.thumb = true;
-        }
+        let (m, thumb) = read(&t, &format!("x.{e2}"))?;
+        if let Some(b) = thumb { std::fs::write(p2.with_extension("png"), b)? }
         std::fs::rename(&t, &p2)?;
         Ok(m)
     }).await?.context("That file could not be read")?;
@@ -79,31 +88,33 @@ async fn add_inner(app: &Arc<App>, tmp: &Path, name: &str) -> Result<FileRow> {
         let c = app.db.0.lock();
         c.execute("INSERT INTO files(name,path,size,added,meta) VALUES(?1,?2,?3,?4,?5)",
             params![name, path.file_name().and_then(|n| n.to_str()), size, now(), serde_json::to_string(&meta)?])?;
-        FileRow { id: c.last_insert_rowid(), name: name.into(), path: path.file_name().and_then(|n| n.to_str()).unwrap_or("").into(), size, added: now(), meta }
+        FileRow { id: c.last_insert_rowid(), name: name.into(), path: path.file_name().and_then(|n| n.to_str()).unwrap_or("").into(), size, added: now(), meta, folder: String::new(), mtime: 0 }
     };
     app.changed("files");
     Ok(row)
 }
 fn row(r: &rusqlite::Row) -> rusqlite::Result<FileRow> {
-    Ok(FileRow { id: r.get(0)?, name: r.get(1)?, path: r.get(2)?, size: r.get(3)?, added: r.get(4)?, meta: serde_json::from_str(&r.get::<_, String>(5)?).unwrap_or_default() })
+    Ok(FileRow { id: r.get(0)?, name: r.get(1)?, path: r.get(2)?, size: r.get(3)?, added: r.get(4)?, meta: serde_json::from_str(&r.get::<_, String>(5)?).unwrap_or_default(), folder: r.get(6)?, mtime: r.get(7)? })
 }
 pub fn list(app: &App) -> Result<Vec<FileRow>> {
     let c = app.db.0.lock();
-    let mut q = c.prepare("SELECT id,name,path,size,added,meta FROM files ORDER BY added DESC, id DESC")?;
+    let mut q = c.prepare("SELECT id,name,path,size,added,meta,folder,mtime FROM files ORDER BY added DESC, id DESC")?;
     Ok(q.query_map([], row)?.flatten().collect())
 }
 pub fn get(app: &App, id: i64) -> Result<FileRow> {
-    app.db.0.lock().query_row("SELECT id,name,path,size,added,meta FROM files WHERE id=?1", [id], row).map_err(|_| anyhow!("That file no longer exists."))
+    app.db.0.lock().query_row("SELECT id,name,path,size,added,meta,folder,mtime FROM files WHERE id=?1", [id], row).map_err(|_| anyhow!("That file no longer exists."))
 }
-pub fn path(app: &App, f: &FileRow) -> PathBuf { app.env.data.join("files").join(&f.path) }
+fn own(app: &App, f: &FileRow) -> PathBuf { app.env.data.join("files").join(&f.path) }
+pub fn path(app: &App, f: &FileRow) -> PathBuf { match &app.env.folder { Some(r) if !f.folder.is_empty() => r.join(&f.folder), _ => own(app, f) } }
+pub fn thumb_path(app: &App, f: &FileRow) -> PathBuf { own(app, f).with_extension("png") }
+/// Files in the owner's folder only leave the list.
 pub fn remove(app: &App, id: i64) -> Result<()> {
     let f = get(app, id)?;
     let busy: i64 = app.db.0.lock().query_row("SELECT COUNT(*) FROM queue WHERE file_id=?1 AND state='sending'", [id], |r| r.get(0))?;
     if busy > 0 { bail!("That file is being sent to a printer.") }
     app.db.0.lock().execute("DELETE FROM files WHERE id=?1", [id])?;
-    let p = path(app, &f);
-    let _ = std::fs::remove_file(p.with_extension("png"));
-    let _ = std::fs::remove_file(p);
+    let _ = std::fs::remove_file(thumb_path(app, &f));
+    let _ = std::fs::remove_file(own(app, &f));
     app.changed("files");
     app.changed("queue");
     Ok(())

@@ -11,6 +11,7 @@ one bots timeout 110 node tests/shop.mjs bots
 one safety timeout 110 node tests/safety.mjs
 one attack timeout 110 node tests/attack.mjs
 one mcp timeout 110 node tests/mcp.mjs
+one folder timeout 110 node tests/folder.mjs
 one health timeout 110 node tests/health.mjs
 one ui timeout 110 node tests/ui.mjs
 [ -n "$PW_ORCA" ] && one worker timeout 110 node tests/worker.mjs

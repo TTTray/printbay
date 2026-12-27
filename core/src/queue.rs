@@ -58,6 +58,7 @@ impl Drop for Claim { fn drop(&mut self) { self.0.sending.store(false, Relaxed) 
 /// Send and start one file. Claims the printer and its bed first so nothing else can start on it.
 pub async fn launch(app: &Arc<App>, p: &Arc<Printer>, f: &library::FileRow, o: &StartOpts) -> Result<()> {
     check(p, f)?;
+    crate::folder::steady(app, f)?;
     let _claim = Claim::take(p)?;
     {
         let s = p.state.lock();

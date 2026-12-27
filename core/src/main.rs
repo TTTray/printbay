@@ -16,6 +16,7 @@ mod camera;
 mod config;
 mod db;
 mod driver;
+mod folder;
 mod health;
 mod library;
 mod mcp;
@@ -75,6 +76,7 @@ async fn serve(env: config::Env) -> anyhow::Result<()> {
     tokio::spawn(backup::run(app.clone()));
     tokio::spawn(bot::run(app.clone()));
     tokio::spawn(health::run(app.clone()));
+    tokio::spawn(folder::run(app.clone()));
     app.load_printers();
     let l = tokio::net::TcpListener::bind(&app.env.listen).await?;
     tracing::info!("Print Bay {} on http://{}", env!("CARGO_PKG_VERSION"), l.local_addr()?);

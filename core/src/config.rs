@@ -12,6 +12,9 @@ pub struct Env {
     pub worker_url: Option<String>,
     pub worker_key: String,
     pub max_upload: usize,
+    /// A folder of the owner's to work from, and what to call it.
+    pub folder: Option<PathBuf>,
+    pub folder_name: String,
 }
 impl Env {
     pub fn load() -> anyhow::Result<Self> {
@@ -26,6 +29,8 @@ impl Env {
             worker_url: v("PB_WORKER_URL").map(|s| s.trim_end_matches('/').to_owned()),
             worker_key: v("PB_WORKER_KEY").unwrap_or_default(),
             max_upload: v("PB_MAX_UPLOAD_MB").and_then(|s| s.parse::<usize>().ok()).unwrap_or(1024) * 1024 * 1024,
+            folder: v("PB_FOLDER").map(PathBuf::from),
+            folder_name: v("PB_FOLDER_NAME").unwrap_or_else(|| "My folder".into()),
         })
     }
 }

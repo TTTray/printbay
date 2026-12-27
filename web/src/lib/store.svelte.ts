@@ -2,7 +2,7 @@
 import { api, get, onSignedOut } from './api'
 import type { Line, Printer } from './types'
 export const app = $state({
-  loaded: false, live: false, view: false, user: null as null | { name: string; role: string }, setup: false, passkeys: false, helper: false, version: '',
+  loaded: false, live: false, view: false, user: null as null | { name: string; role: string }, setup: false, passkeys: false, helper: false, folder: '', version: '',
   printers: [] as Printer[], path: location.pathname, search: location.search,
   toasts: [] as { id: number; bad: boolean; mark: string; text: string }[],
   rev: { files: 0, queue: 0, history: 0, timelapses: 0, slices: 0, spools: 0, care: 0, backups: 0 } as Record<string, number>,
@@ -37,7 +37,7 @@ addEventListener('click', e => {
 })
 
 export async function load() {
-  try { const s = await get('session'); Object.assign(app, { user: s.user, view: s.user?.role === 'view', setup: s.setup, passkeys: s.passkeys, helper: s.helper, version: s.version, loaded: true }); if (s.user) connect() }
+  try { const s = await get('session'); Object.assign(app, { user: s.user, view: s.user?.role === 'view', setup: s.setup, passkeys: s.passkeys, helper: s.helper, folder: s.folder ?? '', version: s.version, loaded: true }); if (s.user) connect() }
   catch { setTimeout(load, 3000) }
 }
 /** View-only accounts see everything but get no controls. The server refuses them as well. */

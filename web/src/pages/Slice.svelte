@@ -36,6 +36,8 @@
   <div class="cols">
     <section class="panel stack">
       <label><span>Model</span><select bind:value={fid}><option value={0} disabled>Pick a model</option>{#each models as f}<option value={f.id}>{f.name}</option>{/each}</select></label>
+      {#if file?.folder}<p class="small soft">The result is saved next to it in {app.folder}.</p>{/if}
+      {#if app.folder}<a class="pickf" href="/folder">Pick from {app.folder}</a>{/if}
       <button onclick={() => pick.click()}>Upload a model</button><input bind:this={pick} type="file" hidden onchange={addModel}>
       <label><span>Printer</span><select bind:value={machine}><option value="" disabled>Pick a printer</option>{#each ml as m}<option value={m.name}>{m.name}{m.user ? ' (mine)' : ''}</option>{/each}</select></label>
       <label class="tick"><input type="checkbox" bind:checked={all}><span>Show every printer OrcaSlicer knows</span></label>
@@ -60,4 +62,4 @@
   {/if}
 </div>
 {#if print}<PrintSheet file={print} close={() => print = null} />{/if}
-<style>.cols { display: grid; gap: 20px; } .cols > * { align-content: start; min-width: 0; } h3 { overflow-wrap: anywhere; } @media (min-width: 900px) { .cols { grid-template-columns: 1fr 1fr; } }</style>
+<style>.pickf { display: grid; place-items: center; min-height: 44px; border: 1px solid var(--line); text-decoration: none; font-weight: 600; } .cols { display: grid; gap: 20px; } .cols > * { align-content: start; min-width: 0; } h3 { overflow-wrap: anywhere; } @media (min-width: 900px) { .cols { grid-template-columns: 1fr 1fr; } }</style>

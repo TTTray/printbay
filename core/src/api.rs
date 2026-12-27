@@ -98,6 +98,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/health", get(|| async { "ok" }))
         .merge(crate::more::routes())
         .merge(crate::mcp::routes())
+        .merge(crate::folder::routes(&app))
         .route("/api/{*rest}", any(|| async { (StatusCode::NOT_FOUND, "Not found") }))
         .fallback(crate::assets::serve)
         .layer(axum::middleware::from_fn(headers))
@@ -122,7 +123,7 @@ fn origin(h: &HeaderMap) -> anyhow::Result<()> { if !auth::same_origin(h) { bail
 
 async fn session(State(app): A, ConnectInfo(a): ConnectInfo<SocketAddr>, h: HeaderMap) -> Json<Value> {
     let ip = auth::client_ip(&app, &h, a.ip());
-    Json(json!({"user": auth::session_user(&app, &h, &ip), "setup": auth::user_count(&app) == 0, "passkeys": app.auth.passkeys_on(), "helper": app.worker.on(), "version": env!("CARGO_PKG_VERSION")}))
+    Json(json!({"user": auth::session_user(&app, &h, &ip), "setup": auth::user_count(&app) == 0, "passkeys": app.auth.passkeys_on(), "helper": app.worker.on(), "folder": app.env.folder.as_ref().map(|_| &app.env.folder_name), "version": env!("CARGO_PKG_VERSION")}))
 }
 async fn enrol(State(app): A, ConnectInfo(a): ConnectInfo<SocketAddr>, h: HeaderMap, Json(c): Json<Creds>) -> R<impl IntoResponse> {
     origin(&h)?;
@@ -253,6 +254,7 @@ async fn print(State(app): A, u: User, Path(id): Path<String>, Json(b): Json<Pri
 async fn copy_to(State(app): A, u: User, Path(id): Path<String>, Json(b): Json<PrintReq>) -> R<Json<Value>> {
     let (p, f) = (pr(&app, &id)?, library::get(&app, b.file_id)?);
     queue::check(&p, &f)?;
+    crate::folder::steady(&app, &f)?;
     let r = p.driver.send_file(&p, &library::path(&app, &f), &f.name, false, &b.opts).await;
     app.db.audit(&u.name, &u.ip, &id, &format!("copy {} to printer", f.name), r.is_ok());
     r?;
@@ -436,8 +438,8 @@ async fn discover(State(app): A, u: User, Json(d): Json<Disc>) -> R<Json<Value>>
 
 // ---- library ----
 async fn files(State(app): A, _u: User) -> R<Json<Value>> { Ok(Json(json!(library::list(&app)?))) }
-struct Got { path: std::path::PathBuf, name: String, fields: HashMap<String, String> }
-async fn receive(app: &App, mut m: Multipart) -> anyhow::Result<Got> {
+pub struct Got { pub path: std::path::PathBuf, pub name: String, fields: HashMap<String, String> }
+pub async fn receive(app: &App, mut m: Multipart) -> anyhow::Result<Got> {
     let path = app.env.data.join("tmp").join(auth::random_token(12));
     let mut name = None;
     let mut fields = HashMap::new();
@@ -478,6 +480,7 @@ async fn file_del(State(app): A, u: User, Path(id): Path<i64>) -> R<Json<Value>>
 struct Rename { name: String }
 async fn file_rename(State(app): A, _u: User, Path(id): Path<i64>, Json(r): Json<Rename>) -> R<Json<Value>> {
     let f = library::get(&app, id)?;
+    if !f.folder.is_empty() { return Err(anyhow!("This file is in the {} folder. Rename it there.", app.env.folder_name).into()) }
     let ext = if f.name.to_lowercase().ends_with(".gcode.3mf") { ".gcode.3mf".into() } else { f.name.rfind('.').map(|i| f.name[i..].to_owned()).unwrap_or_default() };
     let mut n = library::clean_name(&r.name);
     if !n.to_lowercase().ends_with(&ext.to_lowercase()) { n += &ext }
@@ -485,11 +488,13 @@ async fn file_rename(State(app): A, _u: User, Path(id): Path<i64>, Json(r): Json
     app.changed("files");
     done()
 }
-async fn send_file(p: &FsPath, ctype: &str, h: &HeaderMap, save: Option<&str>) -> anyhow::Result<Response> {
+pub async fn send_file(p: &FsPath, ctype: &str, h: &HeaderMap, save: Option<&str>) -> anyhow::Result<Response> {
     let mut f = tokio::fs::File::open(p).await.map_err(|_| anyhow!("That file is missing."))?;
-    let len = f.metadata().await?.len();
-    // Numbers get used again after a delete, but the name on disk is unique. Browsers must ask before using their copy.
-    let tag = format!("\"{}\"", p.file_name().and_then(|n| n.to_str()).unwrap_or(""));
+    let m = f.metadata().await?;
+    let len = m.len();
+    // Numbers get used again after a delete, but not the name on disk, its time and its size together. Browsers must ask before using their copy.
+    let at = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0);
+    let tag = format!("\"{}\"", &auth::sha(&format!("{} {at} {len}", p.display()))[..24]);
     let says = |k| h.get(k).and_then(|v| v.to_str().ok());
     if says(header::IF_NONE_MATCH).is_some_and(|v| v.contains(&tag)) { return Ok(Response::builder().status(304).header(header::ETAG, tag).header(header::CACHE_CONTROL, "private, no-cache").body(Body::empty())?) }
     let range = h.get(header::RANGE).filter(|_| says(header::IF_RANGE).is_none_or(|v| v == tag)).and_then(|v| v.to_str().ok()).and_then(|r| r.strip_prefix("bytes=")).filter(|r| !r.contains(',')).and_then(|r| {
@@ -508,7 +513,7 @@ async fn send_file(p: &FsPath, ctype: &str, h: &HeaderMap, save: Option<&str>) -
 }
 async fn thumb(State(app): A, _u: User, Path(id): Path<i64>, h: HeaderMap) -> R<Response> {
     let f = library::get(&app, id)?;
-    Ok(send_file(&library::path(&app, &f).with_extension("png"), "image/png", &h, None).await?)
+    Ok(send_file(&library::thumb_path(&app, &f), "image/png", &h, None).await?)
 }
 async fn download(State(app): A, _u: User, Path(id): Path<i64>, h: HeaderMap) -> R<Response> {
     let f = library::get(&app, id)?;

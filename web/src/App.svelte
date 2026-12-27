@@ -10,10 +10,10 @@
   const nav = [['/', 'Printers'], ['/files', 'Files'], ['/queue', 'Queue'], ['/history', 'History'], ['/more', 'More']]
   const wide = [['/', 'Printers'], ['/files', 'Files'], ['/queue', 'Queue'], ['/filament', 'Filament'], ['/history', 'History'], ['/timelapses', 'Timelapses'], ['/maintenance', 'Maintenance'], ['/settings', 'Settings']]
   const top = $derived('/' + (app.path.split('/')[1] ?? ''))
-  const on = (p: string) => top === p || (p === '/' && top === '/p')
+  const on = (p: string) => top === p || (p === '/files' && top === '/folder') || (p === '/' && top === '/p')
   const isMore = $derived(['/more', '/slice', '/filament', '/maintenance', '/timelapses', '/settings'].includes(top))
   // Pages used less often load when first opened.
-  const lazy: Record<string, () => Promise<any>> = { '/slice': () => import('./pages/Slice.svelte'), '/filament': () => import('./pages/Filament.svelte'), '/maintenance': () => import('./pages/Care.svelte'), '/timelapses': () => import('./pages/Lapses.svelte'), '/history': () => import('./pages/History.svelte'), '/settings': () => import('./pages/Settings.svelte') }
+  const lazy: Record<string, () => Promise<any>> = { '/folder': () => import('./pages/Folder.svelte'), '/slice': () => import('./pages/Slice.svelte'), '/filament': () => import('./pages/Filament.svelte'), '/maintenance': () => import('./pages/Care.svelte'), '/timelapses': () => import('./pages/Lapses.svelte'), '/history': () => import('./pages/History.svelte'), '/settings': () => import('./pages/Settings.svelte') }
   let recovering = $state(false), box: HTMLElement | undefined = $state()
   // Shown again for each message, so it always lands above an open form.
   $effect(() => { const n = app.toasts.length; if (!box?.showPopover) return; if (box.matches(':popover-open')) box.hidePopover(); if (n) box.showPopover() })

@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS agents(id INTEGER PRIMARY KEY, name TEXT NOT NULL, ha
 "#;
 /// Columns added since the first version.
 const ADDED: &[(&str, &str, &str)] = &[
+    ("files", "folder", "TEXT NOT NULL DEFAULT ''"), ("files", "mtime", "INTEGER NOT NULL DEFAULT 0"),
     ("users", "role", "TEXT NOT NULL DEFAULT 'full'"),
     ("history", "material", "TEXT NOT NULL DEFAULT ''"), ("history", "reason", "TEXT NOT NULL DEFAULT ''"), ("history", "note", "TEXT NOT NULL DEFAULT ''"),
     ("history", "layer", "INTEGER"), ("history", "layers", "INTEGER"), ("history", "progress", "REAL"), ("history", "temps", "TEXT NOT NULL DEFAULT ''"),

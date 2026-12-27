@@ -476,7 +476,7 @@ impl FromRequestParts<Arc<App>> for User {
 /// What a view-only account may use: look at printers, and look after its own sign-in.
 fn view_may(read: bool, path: &str) -> bool {
     let own = ["/api/logout", "/api/account", "/api/push"].iter().any(|a| path == *a || path.starts_with(&format!("{a}/"))) && path != "/api/account/key";
-    let private = ["/api/users", "/api/audit", "/api/alerts", "/api/bambu", "/api/helper", "/api/agents"].iter().any(|a| path.starts_with(a)) || path.contains("/config") || path.contains("/backups") || path.ends_with("/file");
+    let private = ["/api/users", "/api/audit", "/api/alerts", "/api/bambu", "/api/helper", "/api/agents", "/api/folder"].iter().any(|a| path.starts_with(a)) || path.contains("/config") || path.contains("/backups") || path.ends_with("/file");
     own || read && !private
 }
 pub fn set_role(app: &App, id: i64, role: &str) -> Result<()> {
@@ -516,7 +516,7 @@ mod tests {
     fn view_only() {
         assert!(view_may(true, "/api/files") && view_may(true, "/ws/cam/x") && view_may(false, "/api/account/password") && view_may(false, "/api/logout"));
         for p in ["/api/printers/x/cmd", "/api/printers/x/print", "/api/queue", "/api/files", "/api/account/key", "/api/users/invite", "/api/spools", "/api/printers/x/precheck"] { assert!(!view_may(false, p), "{p}") }
-        for p in ["/api/users", "/api/audit", "/api/alerts", "/api/printers/x/config", "/api/printers/x/backups/1", "/api/printers/x/file"] { assert!(!view_may(true, p), "{p}") }
+        for p in ["/api/users", "/api/audit", "/api/alerts", "/api/printers/x/config", "/api/printers/x/backups/1", "/api/printers/x/file", "/api/folder", "/api/folder/thumb"] { assert!(!view_may(true, p), "{p}") }
     }
     #[test]
     fn codes() {

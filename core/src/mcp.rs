@@ -7,7 +7,7 @@ use anyhow::{Result, anyhow, bail};
 use axum::{
     Json, Router,
     body::{Body, Bytes},
-    extract::{ConnectInfo, Path, Request, State},
+    extract::{ConnectInfo, Path, Query, Request, State},
     http::{HeaderMap, Method, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{any, delete, get, put},
@@ -16,7 +16,7 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::{net::{IpAddr, Ipv4Addr, SocketAddr}, sync::Arc, time::Duration};
+use std::{collections::HashMap, net::{IpAddr, Ipv4Addr, SocketAddr}, sync::Arc, time::Duration};
 use tokio::io::AsyncWriteExt;
 use tower::ServiceExt;
 
@@ -311,7 +311,7 @@ async fn call(app: &Arc<App>, u: User, tool: &str, a: Value) -> Result<Vec<Value
         "list_files" => { let mut v = go(M::GET, "/api/files".into(), None).await?; find(&mut v, "name"); v }
         "upload_file" => {
             let b = match (a["text"].as_str(), a["base64"].as_str()) { (Some(t), None) => t.as_bytes().to_vec(), (None, Some(b)) => STANDARD.decode(b.trim()).map_err(|_| anyhow!("That is not valid base64."))?, _ => bail!("Give the content as text or as base64.") };
-            keep(app, &u, a["name"].as_str().unwrap_or(""), Body::from(b)).await?
+            keep(app, &u, a["name"].as_str().unwrap_or(""), a["folder"].as_str(), Body::from(b)).await?
         }
         "rename_file" => done(go(M::PATCH, format!("/api/files/{}", num(&a, "file")?), Some(only(&["name"]))).await?),
         "delete_file" => done(go(M::DELETE, format!("/api/files/{}", num(&a, "file")?), None).await?),
@@ -328,6 +328,11 @@ async fn call(app: &Arc<App>, u: User, tool: &str, a: Value) -> Result<Vec<Value
         }
         "list_printer_files" => go(M::GET, format!("/api/printers/{}/files", printer(app, &a)?.id), None).await?,
         "delete_printer_file" => done(go(M::DELETE, format!("/api/printers/{}/files?path={}", printer(app, &a)?.id, enc(a["path"].as_str().unwrap_or(""))), None).await?),
+        "list_folder" => go(M::GET, format!("/api/folder?path={}&search={}", enc(a["path"].as_str().unwrap_or("")), enc(a["search"].as_str().unwrap_or(""))), None).await?,
+        "open_from_folder" => go(M::POST, "/api/folder/open".into(), Some(only(&["path"]))).await?,
+        "make_folder" => go(M::POST, "/api/folder".into(), Some(only(&["path"]))).await?,
+        "move_in_folder" => go(M::PATCH, "/api/folder".into(), Some(only(&["from", "to"]))).await?,
+        "delete_from_folder" => done(go(M::DELETE, format!("/api/folder?path={}", enc(a["path"].as_str().unwrap_or(""))), None).await?),
         "list_queue" => go(M::GET, "/api/queue".into(), None).await?,
         "queue_print" => {
             let f = library::get(app, num(&a, "file")?)?;
@@ -453,7 +458,7 @@ async fn call(app: &Arc<App>, u: User, tool: &str, a: Value) -> Result<Vec<Value
 }
 
 // ---- files ----
-async fn keep(app: &Arc<App>, u: &User, name: &str, body: Body) -> Result<Value> {
+async fn keep(app: &Arc<App>, u: &User, name: &str, folder: Option<&str>, body: Body) -> Result<Value> {
     use futures_util::StreamExt;
     if name.trim().is_empty() { bail!("Give the file a name.") }
     let tmp = app.env.data.join("tmp").join(auth::random_token(12));
@@ -464,13 +469,20 @@ async fn keep(app: &Arc<App>, u: &User, name: &str, body: Body) -> Result<Value>
         Ok(())
     }.await;
     if let Err(e) = r { let _ = tokio::fs::remove_file(&tmp).await; return Err(e) }
+    if let Some(d) = folder {
+        let r = crate::folder::put(app, &tmp, d, name).await;
+        let _ = tokio::fs::remove_file(&tmp).await;
+        let p = r?;
+        app.db.audit(&u.name, &u.ip, "", &format!("uploaded {p} to the folder"), true);
+        return Ok(json!({"path": p}))
+    }
     let f = library::add(app, tmp, name).await?;
     app.db.audit(&u.name, &u.ip, "", &format!("uploaded {}", f.name), true);
     Ok(json!(f))
 }
-async fn send_file(State(app): A, ConnectInfo(a): ConnectInfo<SocketAddr>, Path(name): Path<String>, h: HeaderMap, body: Body) -> Response {
+async fn send_file(State(app): A, ConnectInfo(a): ConnectInfo<SocketAddr>, Path(name): Path<String>, Query(q): Query<HashMap<String, String>>, h: HeaderMap, body: Body) -> Response {
     let u = match enter(&app, &h, a.ip()) { Ok(u) => u, Err(r) => return r };
-    match keep(&app, &u, &name, body).await { Ok(v) => Json(v).into_response(), Err(e) => E::from(e).into_response() }
+    match keep(&app, &u, &name, q.get("folder").map(|s| s.as_str()), body).await { Ok(v) => Json(v).into_response(), Err(e) => E::from(e).into_response() }
 }
 
 #[cfg(test)]
