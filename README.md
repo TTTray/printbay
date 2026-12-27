@@ -4,6 +4,8 @@ A dashboard for 3D printers: watch, control, queue, slice, record. Also tracks s
 
 ![Print Bay on a phone, with simulated printers](new-screens.jpg)
 
+**[Try the demo](https://tttray.github.io/printbay/)** with pretend printers, in your browser.
+
 Two containers:
 
 | | What it does | Needed for |

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { api, get, onSignedOut } from './api'
 import type { Line, Printer } from './types'
+// The demo is one file on a plain web server, so its pages live behind a #.
+const DEMO = import.meta.env.MODE === 'demo', here = () => DEMO ? new URL(location.hash.slice(1) || '/', location.origin) : location
 export const app = $state({
   loaded: false, live: false, view: false, user: null as null | { name: string; role: string }, setup: false, passkeys: false, helper: false, folder: '', version: '',
-  printers: [] as Printer[], path: location.pathname, search: location.search,
+  printers: [] as Printer[], path: here().pathname, search: here().search,
   toasts: [] as { id: number; bad: boolean; mark: string; text: string }[],
   rev: { files: 0, queue: 0, history: 0, timelapses: 0, slices: 0, spools: 0, care: 0, backups: 0 } as Record<string, number>,
 })
@@ -27,9 +29,9 @@ export async function run<T>(f: () => Promise<T>, done?: string): Promise<T | un
 export const cmd = (id: string, c: { do: string;[k: string]: any }, done?: string) => run(() => api('POST', `printers/${id}/cmd`, c).then(() => true), done)
 
 export function go(to: string, replace = false) {
-  history[replace ? 'replaceState' : 'pushState'](null, '', to); app.path = location.pathname; app.search = location.search; scrollTo(0, 0)
+  history[replace ? 'replaceState' : 'pushState'](null, '', DEMO ? '#' + to : to); app.path = here().pathname; app.search = here().search; scrollTo(0, 0)
 }
-addEventListener('popstate', () => { app.path = location.pathname; app.search = location.search })
+addEventListener('popstate', () => { app.path = here().pathname; app.search = here().search })
 addEventListener('click', e => {
   const a = (e.target as Element).closest?.('a')
   if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || a.target || a.hasAttribute('download') || a.origin !== location.origin || a.pathname.startsWith('/api/')) return
