@@ -31,8 +31,8 @@ impl Worker {
         let t = self.go(r).await?.text().await?;
         Ok(if t.is_empty() { Value::Null } else { serde_json::from_str(&t)? })
     }
-    pub async fn bambu_cmd(&self, http: &reqwest::Client, dev: &str, v: &Value) -> Result<()> {
-        self.json(http, reqwest::Method::POST, "/bambu/cmd", Some(&json!({"dev":dev,"payload":v}))).await.map(|_| ())
+    pub async fn bambu_cmd(&self, http: &reqwest::Client, dev: &str, v: &Value, renew: bool) -> Result<()> {
+        self.json(http, reqwest::Method::POST, "/bambu/cmd", Some(&json!({"dev":dev,"payload":v,"renew":renew}))).await.map(|_| ())
     }
     pub async fn bambu_events(&self, dev: &str) -> Result<mpsc::Receiver<Value>> {
         let u = self.url.as_ref().ok_or_else(|| anyhow!("The helper is not set up."))?.replacen("http", "ws", 1);

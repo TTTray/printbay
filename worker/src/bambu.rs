@@ -210,8 +210,15 @@ impl Bambu {
         }
         Ok(())
     }
-    pub async fn cmd(&self, dev: &str, v: &Value) -> Result<()> {
+    /// `renew`: the printer did not recognise us, so open the channel anew and hand it our certificate again.
+    pub async fn cmd(&self, dev: &str, v: &Value, renew: bool) -> Result<()> {
         ensure!(!dev.is_empty() && v.is_object(), "Bad command");
+        if renew {
+            let mut g = self.host.lock().await;
+            let h = self.online(&mut g).await?;
+            let _ = self.call_on(h, "select", json!({"dev": ""}), 20).await;
+            h.selected.clear();
+        }
         self.send(dev, v).await
     }
     pub async fn print(&self, file: &Path, m: &Value) -> Result<()> {

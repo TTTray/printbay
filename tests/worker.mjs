@@ -3,7 +3,7 @@
 // Needs: PW_ORCA, PW_PROFILES, PW_MODEL, PW_BAMBU_HOST, PW_BAMBU_LIB. Ports 18190/18195, so it can run beside e2e.mjs.
 import { execFileSync, spawn } from 'node:child_process'
 import { createHmac } from 'node:crypto'
-import { mkdtempSync, rmSync, readFileSync, readdirSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as nap } from 'node:timers/promises'
@@ -74,6 +74,13 @@ z.close()`, dir + '/part.gcode.3mf'])
     r = await api('POST', `/api/printers/${id}/cmd`, { do: 'speed', factor: 9 }); ok(r.s === 400, 'silly speed refused', r.j); r = await api('POST', `/api/printers/${id}/cmd`, { do: 'speed', factor: .75 }); ok(r.s === 200 && await until(() => s.speed === .75 && s.speed_level === 0), '75% speed', [r.j, s.speed, s.speed_level])
     await api('POST', `/api/printers/${id}/cmd`, { do: 'pause' }); await until(() => s.status === 'paused'); await api('POST', `/api/printers/${id}/cmd`, { do: 'resume' }); await until(() => s.status === 'printing'); ok(s.speed === .75, 'and it stays through a pause', s.speed)
     for (const [d, want] of [['pause', 'paused'], ['resume', 'printing'], ['cancel', 'cancelled']]) { r = await api('POST', `/api/printers/${id}/cmd`, { do: d }); ok(r.s === 200 && await until(() => s.status === want), `${d} through the account`, [r.j, s.status]) }
+    const bl = dir + '/w/bambu/state/', sent = () => readFileSync(bl + 'calls.log', 'utf8').split('\n').filter(l => l.startsWith('send ')).map(l => JSON.parse(l.slice(8))).filter(x => x.print), move = (axis, mm) => api('POST', `/api/printers/${id}/cmd`, { do: 'jog', axis, mm })
+    r = await move('Y', -10); let q = sent().at(-1).print; ok(r.s === 200 && q.command === 'xyz_ctrl' && q.axis === 'Y' && q.dir === -1 && q.mode === 1 && +q.sequence_id > 29999, 'P2S moves with its own command, numbered so it is accepted', [r.j, q])
+    r = await move('Z', 1); q = sent().at(-1).print; ok(r.s === 200 && q.axis === 'Z' && q.dir === 1 && q.mode === 0, 'a 1 mm move', [r.j, q]); r = await move('X', 50); q = sent().at(-1).print; ok(r.s === 200 && q.command === 'gcode_line' && q.param.includes('G1 X50 '), 'other distances go as G-code', [r.j, q])
+    r = await api('POST', `/api/printers/${id}/cmd`, { do: 'home', axes: '' }); ok(r.s === 200 && sent().at(-1).print.command === 'back_to_center', 'P2S homes', r.j)
+    writeFileSync(bl + 'reboot', ''); let k = sent().length; r = await move('X', 10); ok(r.s === 200 && sent().length === k + 2, 'after the printer restarts the first move still works', [r.j, sent().length - k])
+    writeFileSync(bl + 'distrust', ''); k = sent().length; r = await move('X', 10); ok(r.s === 400 && /could not verify/.test(r.j.error) && sent().length === k + 2, 'a move the printer refuses is reported, not called OK', [r.j, sent().length - k]); rmSync(bl + 'distrust')
+    r = await move('X', 10); ok(r.s === 200, 'and works again afterwards', r.j)
     const calls = readFileSync(dir + '/w/bambu/state/calls.log', 'utf8'), pr = JSON.parse(calls.match(/^print (.*)$/m)?.[1] || '{}')
     ok(pr.dev === 'FAKEP2S00000001' && pr.plate === 1 && pr.bytes === part.length && pr.map === '[0,5,-1]' && JSON.parse(pr.map2)[1].slot_id === 1 && pr.conn === 'cloud' && pr.ams === true && pr.manual === -1 && pr.flow === 0 && pr.bed === 'auto' && pr.tail === '', 'print settings reach the plugin intact', pr)
     ok(/gcode_line/.test(calls) && calls.includes('M220 S75\\nM73.2 R1.33'), 'sent the way Bambu files write it', calls.match(/.*M220.*/)?.[0]); ok(s.speed === 1, 'back to 100% once the print is over', s.speed)

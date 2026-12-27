@@ -14,7 +14,7 @@ using json = nlohmann::json;
 #define X extern "C" __attribute__((visibility("default")))
 static std::function<void(string, string)> on_msg;
 static std::function<void(string)> on_printer;
-static bool logged, online, cert, asked;
+static bool logged, online, cert, asked, trusted;
 static string dir, selected, state = "IDLE", file;
 static int pct;
 static std::mutex mx;
@@ -22,7 +22,7 @@ static const string DEV = "FAKEP2S00000001";
 static void note(const string& s) { std::lock_guard<std::mutex> g(mx); std::ofstream(dir + "/calls.log", std::ios::app) << s << "\n"; }
 static void later(int ms, std::function<void()> f) { std::thread([=] { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); f(); }).detach(); }
 static void report() {
-  json p = {{"command","push_status"},{"msg",0},{"gcode_state",state},{"mc_percent",pct},{"mc_remaining_time",(100-pct)/10},{"layer_num",pct},{"total_layer_num",100},{"subtask_name",file},{"nozzle_temper",25.0},{"nozzle_target_temper",0},{"bed_temper",24.0},{"bed_target_temper",0},{"fun","20000000"},{"print_error",0},{"lights_report",json::array({{{"node","chamber_light"},{"mode","on"}}})}};
+  json p = {{"command","push_status"},{"msg",0},{"gcode_state",state},{"mc_percent",pct},{"mc_remaining_time",(100-pct)/10},{"layer_num",pct},{"total_layer_num",100},{"subtask_name",file},{"nozzle_temper",25.0},{"nozzle_target_temper",0},{"bed_temper",24.0},{"bed_target_temper",0},{"fun","64039FD1B3FF9CB3"},{"print_error",0},{"lights_report",json::array({{{"node","chamber_light"},{"mode","on"}}})}};
   if (on_msg) on_msg("device/" + DEV, json{{"print", p}}.dump());
 }
 X string bambu_network_get_version() { return getenv("FAKE_VERSION") ? getenv("FAKE_VERSION") : "02.08.04.60"; }
@@ -52,8 +52,8 @@ X int bambu_network_connect_server(void*) { later(200, [] { online = true; }); r
 X bool bambu_network_is_server_connected(void*) { return online; }
 X int bambu_network_start_subscribe(void*, string) { return 0; }
 X int bambu_network_add_subscribe(void*, std::vector<string> d) { return !d.empty() && d[0] == DEV ? 0 : -1; }
-X int bambu_network_set_user_selected_machine(void*, string d) { if (d != DEV) return -2; selected = d; later(100, [] { if (on_printer) on_printer(DEV); }); return 0; }
-X void bambu_network_install_device_cert(void*, string d, bool lan) { note("cert " + d + (lan ? " lan" : " cloud")); later(100, [] { cert = true; if (on_msg) on_msg(DEV, "device_cert_installed"); }); }
+X int bambu_network_set_user_selected_machine(void*, string d) { if (d.empty()) { selected = d; return 0; } if (d != DEV) return -2; selected = d; later(100, [] { if (on_printer) on_printer(DEV); }); return 0; }
+X void bambu_network_install_device_cert(void*, string d, bool lan) { note("cert " + d + (lan ? " lan" : " cloud")); later(100, [] { cert = trusted = true; if (on_msg) on_msg(DEV, "device_cert_installed"); }); }
 X int bambu_network_send_message(void*, string d, string t, int qos, int) {
   if (d != selected || !cert || !online) return -4;
   json j = json::parse(t);
@@ -61,6 +61,15 @@ X int bambu_network_send_message(void*, string d, string t, int qos, int) {
   if (j.contains("pushing")) asked = true;
   if (j.contains("info")) later(30, [] { if (on_msg) on_msg(DEV, R"({"info":{"command":"get_version","module":[{"name":"ota","sw_ver":"01.03.00.00"}]}})"); });
   string c = j.contains("print") ? j["print"].value("command", "") : "";
+  // Like a P2S with Developer Mode off: it forgets certificates when it restarts, and refuses low numbers.
+  if (remove((dir + "/reboot").c_str()) == 0) trusted = false;
+  if (!c.empty()) {
+    string id = j["print"].value("sequence_id", "0");
+    bool good = trusted && std::stol(id) >= 2000 && !std::ifstream(dir + "/distrust").good();
+    string r = json{{"print", {{"command", c}, {"sequence_id", id}, {"result", good ? "SUCCESS" : "failed"}, {"reason", good ? "SUCCESS" : "mqtt message verify failed"}}}}.dump();
+    later(30, [r] { if (on_msg) on_msg(DEV, r); });
+    if (!good) return 0;
+  }
   if (c == "pause") state = "PAUSE"; else if (c == "resume") state = "RUNNING"; else if (c == "stop") state = "FAILED";
   later(50, report);
   return 0;

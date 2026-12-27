@@ -121,7 +121,7 @@ async fn b_signin(State(w): S, Json(v): Json<Value>) -> R<Json<Value>> { Ok(Json
 async fn b_out(State(w): S) -> R<Json<Value>> { w.bambu.signout().await?; Ok(Json(json!({}))) }
 async fn b_install(State(w): S) -> R<Json<Value>> { w.bambu.install().await?; Ok(Json(w.bambu.status())) }
 async fn b_devices(State(w): S) -> R<Json<Value>> { Ok(Json(w.bambu.devices().await?)) }
-async fn b_cmd(State(w): S, Json(v): Json<Value>) -> R<Json<Value>> { w.bambu.cmd(v["dev"].as_str().unwrap_or(""), &v["payload"]).await?; Ok(Json(json!({}))) }
+async fn b_cmd(State(w): S, Json(v): Json<Value>) -> R<Json<Value>> { w.bambu.cmd(v["dev"].as_str().unwrap_or(""), &v["payload"], v["renew"] == true).await?; Ok(Json(json!({}))) }
 async fn b_print(State(w): S, m: Multipart) -> R<Json<Value>> {
     let (dir, meta) = receive(&w, m).await?;
     let r = w.bambu.print(&dir.join("input"), &meta).await;

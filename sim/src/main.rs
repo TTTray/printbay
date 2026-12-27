@@ -241,17 +241,17 @@ fn b_command(s: &S, v: &Value, dev: bool) -> Option<Value> {
     let cmd = c["command"].as_str().unwrap_or("").to_owned();
     s.requests.lock().push(cmd.clone());
     if ns == "pushing" { return None }
-    if ns == "print" && !dev { return Some(json!({"print":{"command":cmd,"result":"failed","reason":"mqtt message verify failed","err_code":84033543}})) }
+    if ns == "print" && !dev { return Some(json!({"print":{"command":cmd,"sequence_id":c["sequence_id"],"result":"failed","reason":"mqtt message verify failed","err_code":84033543}})) }
     let mut m = s.m.lock();
     match cmd.as_str() {
         "pause" => m.st = St::Paused, "resume" => m.st = St::Printing, "stop" => m.end(St::Cancelled),
         "print_speed" => m.level = c["param"].as_str().and_then(|x| x.parse().ok()).unwrap_or(2),
         "gcode_line" => { let _ = m.gcode(c["param"].as_str().unwrap_or("")); }
         "ledctrl" => m.light = c["led_mode"] == "on",
-        "project_file" => { let f = c["url"].as_str().unwrap_or("").trim_start_matches("ftp://").to_owned(); if !m.files.contains_key(&f) { return Some(json!({"print":{"command":cmd,"result":"failed","reason":"file not found"}})) } let n = c["subtask_name"].as_str().unwrap_or("").to_owned(); m.begin(&n) }
-        _ => return Some(json!({"print":{"command":cmd,"result":"failed","reason":"unknown command"}})),
+        "project_file" => { let f = c["url"].as_str().unwrap_or("").trim_start_matches("ftp://").to_owned(); if !m.files.contains_key(&f) { return Some(json!({"print":{"command":cmd,"sequence_id":c["sequence_id"],"result":"failed","reason":"file not found"}})) } let n = c["subtask_name"].as_str().unwrap_or("").to_owned(); m.begin(&n) }
+        _ => return Some(json!({"print":{"command":cmd,"sequence_id":c["sequence_id"],"result":"failed","reason":"unknown command"}})),
     }
-    Some(json!({"print":{"command":cmd,"result":"success"}}))
+    Some(json!({"print":{"command":cmd,"sequence_id":c["sequence_id"],"result":"success"}}))
 }
 async fn bambu(s: Sh, tls: tokio_rustls::TlsAcceptor, port: u16, dev: Arc<std::sync::atomic::AtomicBool>) -> Result<()> {
     use rumqttc::mqttbytes::v4::*;

@@ -7,12 +7,26 @@ use parking_lot::Mutex;
 use rumqttc::{AsyncClient, Event as MqEvent, MqttOptions, Packet, QoS, TlsConfiguration, Transport};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{sync::atomic::{AtomicBool, AtomicU64, Ordering}, time::Duration};
+use std::{collections::HashMap, sync::atomic::{AtomicBool, AtomicU64, Ordering}, time::Duration};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::sync::oneshot;
 use tokio_rustls::TlsConnector;
 
 /// Set in `fun` when the printer only accepts signed commands, i.e. Developer Mode is off.
 const FUN_SIGNED: u64 = 0x2000_0000;
+/// Newer printers have commands of their own for homing, moving and the bed.
+const FUN_HOME: u64 = 1 << 32;
+const FUN_MOVE: u64 = 1 << 38;
+/// How long to wait for the printer to say what it made of a command.
+const ANSWER: Duration = Duration::from_secs(5);
+
+/// The first number for our commands. Printers refuse signed ones below 2000, and slicers take 20000 to 29999 for
+/// their own, so start far above both, and somewhere new each time.
+fn first_seq() -> u64 {
+    1_000_000 + std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) % 800_000_000
+}
+/// The printer could not check who sent a command, so it did nothing with it.
+fn unverified(why: &str) -> bool { why.contains("verify failed") || why.contains("device pub key") }
 
 pub struct Bambu {
     cfg: PrinterCfg,
@@ -22,6 +36,9 @@ pub struct Bambu {
     cloud: AtomicBool,
     needs_sign: Mutex<Option<bool>>,
     seq: AtomicU64,
+    /// Commands the printer has not answered yet, by number.
+    asked: Mutex<HashMap<String, oneshot::Sender<std::result::Result<(), String>>>>,
+    fun: AtomicU64,
     app: Mutex<Option<Arc<App>>>,
     /// A speed in percent we set ourselves: factor, for which print, and the preset at the time. The printer never reports it.
     pace: Mutex<Option<Pace>>,
@@ -35,7 +52,7 @@ impl Bambu {
     pub fn new(c: &PrinterCfg) -> Self {
         Self {
             cfg: c.clone(), raw: Mutex::new(json!({})), serial: Mutex::new(c.serial.clone()), local: Mutex::new(None),
-            cloud: AtomicBool::new(false), needs_sign: Mutex::new(None), seq: AtomicU64::new(1), app: Mutex::new(None), pace: Mutex::new(None),
+            cloud: AtomicBool::new(false), needs_sign: Mutex::new(None), seq: AtomicU64::new(first_seq()), asked: Default::default(), fun: AtomicU64::new(0), app: Mutex::new(None), pace: Mutex::new(None),
         }
     }
     fn host(&self) -> String {
@@ -65,11 +82,32 @@ impl Bambu {
             _ => bail!("The printer is not reachable."),
         }
     }
-    async fn send(&self, mut v: Value) -> Result<()> {
+    /// Send a command and report what the printer made of it, not just that it left.
+    async fn send(&self, v: Value) -> Result<()> {
+        let Err(why) = self.ask(v.clone(), false).await? else { return Ok(()) };
+        // It forgets whom to trust when it restarts. Nothing was carried out, so introduce ourselves again and repeat.
+        let why = if unverified(&why) && self.via()? == Via::Cloud {
+            match self.ask(v, true).await? { Ok(()) => return Ok(()), Err(w) => w }
+        } else { why };
+        if unverified(&why) { bail!("The printer refused this: it could not verify that it came from your Bambu account. Nothing happened. Use Bambu Handy or its screen for now.") }
+        bail!("The printer refused this: {why}")
+    }
+    async fn ask(&self, mut v: Value, renew: bool) -> Result<std::result::Result<(), String>> {
         let id = self.seq.fetch_add(1, Ordering::Relaxed).to_string();
+        // Only these are answered with a result we can rely on.
+        let answer = v.get("print").is_some().then(|| { let (t, r) = oneshot::channel(); self.asked.lock().insert(id.clone(), t); r });
         if let Some(o) = v.as_object_mut().and_then(|o| o.values_mut().next()).and_then(|x| x.as_object_mut()) {
             o.insert("sequence_id".into(), json!(id));
         }
+        let sent = self.pass_on(&v, renew).await;
+        let r = match (sent, answer) {
+            (Ok(()), Some(r)) => Ok(tokio::time::timeout(ANSWER, r).await.ok().and_then(|x| x.ok()).unwrap_or(Ok(()))),
+            (s, _) => s.map(Ok),
+        };
+        self.asked.lock().remove(&id);
+        r
+    }
+    async fn pass_on(&self, v: &Value, renew: bool) -> Result<()> {
         let serial = self.serial.lock().clone();
         match self.via()? {
             Via::Local => {
@@ -79,10 +117,11 @@ impl Bambu {
             }
             Via::Cloud => {
                 let app = self.app.lock().clone().ok_or_else(|| anyhow!("Starting up."))?;
-                app.worker.bambu_cmd(&app.http, &serial, &v).await
+                app.worker.bambu_cmd(&app.http, &serial, v, renew).await
             }
         }
     }
+    fn can(&self, what: u64) -> bool { self.fun.load(Ordering::Relaxed) & what != 0 }
     fn set_pace(&self, id: &str, v: Option<Pace>) {
         if let Some(app) = self.app.lock().clone() { let _ = app.db.set(&format!("pace:{id}"), &v); }
         *self.pace.lock() = v;
@@ -106,6 +145,7 @@ impl Bambu {
             let n = f.as_u64().or_else(|| f.as_str().and_then(|s| u64::from_str_radix(s.trim_start_matches("0x"), 16).ok()));
             if let Some(n) = n {
                 *self.needs_sign.lock() = Some(n & FUN_SIGNED != 0);
+                self.fun.store(n, Ordering::Relaxed);
             }
         }
         let pr = &v["print"];
@@ -113,9 +153,11 @@ impl Bambu {
             return;
         }
         if let (Some(r), Some(c)) = (pr["result"].as_str(), pr["command"].as_str()) {
-            if r.eq_ignore_ascii_case("fail") || r.eq_ignore_ascii_case("failed") {
-                p.log("err", &format!("{c}: {}", pr["reason"].as_str().unwrap_or("refused by the printer")));
-            }
+            let bad = r.eq_ignore_ascii_case("fail") || r.eq_ignore_ascii_case("failed");
+            let why = pr["reason"].as_str().filter(|w| !w.is_empty()).unwrap_or("no reason given");
+            if bad { p.log("err", &format!("{c}: {why}")); }
+            let id = pr["sequence_id"].as_str().map(str::to_owned).unwrap_or_else(|| pr["sequence_id"].to_string());
+            if let Some(t) = self.asked.lock().remove(&id) { let _ = t.send(if bad { Err(why.to_owned()) } else { Ok(()) }); }
         }
         // Replies to commands carry their own fields; only status reports describe the printer.
         if pr["command"].as_str().is_some_and(|c| c != "push_status") {
@@ -204,7 +246,7 @@ impl Bambu {
                 Ok(Some(v)) => self.ingest(p, &v),
                 Ok(None) => bail!("Lost the Bambu account connection"),
                 Err(_) => { // Quiet for five minutes: ask once, which also proves the link.
-                    app.worker.bambu_cmd(&app.http, &serial, &json!({"pushing":{"sequence_id":"0","command":"pushall","version":1,"push_target":1}})).await?;
+                    app.worker.bambu_cmd(&app.http, &serial, &json!({"pushing":{"sequence_id":"0","command":"pushall","version":1,"push_target":1}}), false).await?;
                 }
             }
         }
@@ -416,11 +458,19 @@ impl Driver for Bambu {
             Cmd::Pause => self.send(json!({"print":{"command":"pause","param":""}})).await,
             Cmd::Resume => self.send(json!({"print":{"command":"resume","param":""}})).await,
             Cmd::Cancel => self.send(json!({"print":{"command":"stop","param":""}})).await,
-            Cmd::Home { .. } => { still()?; self.gcode(p, "G28").await }
+            Cmd::Home { .. } => {
+                still()?;
+                if self.can(FUN_HOME) { return self.send(json!({"print":{"command":"back_to_center"}})).await }
+                self.gcode(p, "G28").await
+            }
             Cmd::Jog { axis: a, mm, feed } => {
                 still()?;
                 let a = axis(a)?;
                 let mm = finite(*mm, -250.0, 250.0)?;
+                // The printer's own move command knows two distances. Direction 1 is the way a positive number goes.
+                if self.can(FUN_MOVE) && feed.is_none() && (mm.abs() == 1.0 || mm.abs() == 10.0) {
+                    return self.send(json!({"print":{"command":"xyz_ctrl","axis":a.to_string(),"dir":mm.signum() as i64,"mode":(mm.abs() == 10.0) as i64}})).await;
+                }
                 let f = finite(feed.unwrap_or(if a == 'Z' { 900.0 } else { 3000.0 }), 1.0, 12000.0)?;
                 self.gcode(p, &format!("M211 S\nM211 X1 Y1 Z1\nM1002 push_ref_mode\nG91\nG1 {a}{mm} F{f}\nM1002 pop_ref_mode\nM211 R")).await
             }
@@ -614,6 +664,13 @@ mod tests {
         assert_eq!(d.via().unwrap(), Via::Local);
         *d.needs_sign.lock() = Some(true);
         assert!(d.via().is_err());
+    }
+    #[test]
+    fn command_numbers() {
+        assert!((1_000_000..=900_000_000).contains(&first_seq()));
+        let fun = u64::from_str_radix("64039FD1B3FF9CB3", 16).unwrap(); // a P2S with Developer Mode off
+        assert!(fun & FUN_SIGNED != 0 && fun & FUN_HOME != 0 && fun & FUN_MOVE != 0);
+        assert!(unverified("mqtt message verify failed") && !unverified("unknown command"));
     }
     #[test]
     fn p2s_report() {
