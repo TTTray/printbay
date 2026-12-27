@@ -47,7 +47,7 @@ fn human_code() -> String {
     }
     out
 }
-fn sha(s: &str) -> String { URL_SAFE_NO_PAD.encode(Sha256::digest(s.as_bytes())) }
+pub fn sha(s: &str) -> String { URL_SAFE_NO_PAD.encode(Sha256::digest(s.as_bytes())) }
 fn norm(s: &str) -> String { s.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_uppercase() }
 
 fn b32(b: &[u8]) -> String {
@@ -458,6 +458,8 @@ pub fn same_origin(h: &HeaderMap) -> bool {
 impl FromRequestParts<Arc<App>> for User {
     type Rejection = (StatusCode, &'static str);
     async fn from_request_parts(p: &mut Parts, app: &Arc<App>) -> Result<Self, Self::Rejection> {
+        // Set only by our own code, for an agent that has already shown its key (mcp.rs).
+        if let Some(u) = p.extensions.get::<User>() { return Ok(u.clone()) }
         let peer = p.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| c.0.ip()).unwrap_or(IpAddr::from([0, 0, 0, 0]));
         let ip = client_ip(app, &p.headers, peer);
         let u = session_user(app, &p.headers, &ip).ok_or((StatusCode::UNAUTHORIZED, "Sign in first."))?;
@@ -474,7 +476,7 @@ impl FromRequestParts<Arc<App>> for User {
 /// What a view-only account may use: look at printers, and look after its own sign-in.
 fn view_may(read: bool, path: &str) -> bool {
     let own = ["/api/logout", "/api/account", "/api/push"].iter().any(|a| path == *a || path.starts_with(&format!("{a}/"))) && path != "/api/account/key";
-    let private = ["/api/users", "/api/audit", "/api/alerts", "/api/bambu", "/api/helper"].iter().any(|a| path.starts_with(a)) || path.contains("/config") || path.contains("/backups") || path.ends_with("/file");
+    let private = ["/api/users", "/api/audit", "/api/alerts", "/api/bambu", "/api/helper", "/api/agents"].iter().any(|a| path.starts_with(a)) || path.contains("/config") || path.contains("/backups") || path.ends_with("/file");
     own || read && !private
 }
 pub fn set_role(app: &App, id: i64, role: &str) -> Result<()> {

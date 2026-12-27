@@ -97,6 +97,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/orca/{id}/api/files/local", post(orca_upload).layer(big))
         .route("/health", get(|| async { "ok" }))
         .merge(crate::more::routes())
+        .merge(crate::mcp::routes())
         .route("/api/{*rest}", any(|| async { (StatusCode::NOT_FOUND, "Not found") }))
         .fallback(crate::assets::serve)
         .layer(axum::middleware::from_fn(headers))
@@ -746,7 +747,7 @@ async fn orca_version(State(app): A, ConnectInfo(a): ConnectInfo<SocketAddr>, Pa
     Json(json!({"api":"0.1","server":"1.10.0","text":"OctoPrint 1.10.0 (Print Bay)"})).into_response()
 }
 /// OrcaSlicer names no filament slots, so match them by material and colour. Never guess: a wrong slot ruins a print.
-fn orca_opts(app: &App, p: &crate::app::Printer, f: &library::FileRow, plate: &str) -> anyhow::Result<StartOpts> {
+pub fn orca_opts(app: &App, p: &crate::app::Printer, f: &library::FileRow, plate: &str) -> anyhow::Result<StartOpts> {
     let o = StartOpts { level: true, flow_cali: true, ..Default::default() };
     if p.cfg.read().kind != Kind::Bambu { return Ok(o) }
     let have: Vec<u32> = f.meta.plates.iter().map(|x| x.n).collect();

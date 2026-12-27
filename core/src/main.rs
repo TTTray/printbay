@@ -18,6 +18,7 @@ mod db;
 mod driver;
 mod health;
 mod library;
+mod mcp;
 mod model;
 mod mp4;
 mod queue;
